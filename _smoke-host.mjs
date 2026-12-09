@@ -153,7 +153,7 @@ console.log('OK   分钱包累计: 消费', r1.spentToday, '->', r2.spentToday, 
   const { stampDaySpend } = await import('file://' + path.join(here, 'index.js').replace(/\\/g, '/'))
   const now = new Date()
   const pad = (v) => String(v).padStart(2, '0')
-  const key = now.getFullYear() + '-' + pad(now.getMonth() + 1) + '-' + pad(now.getDate())
+  const key = now.getFullYear() + '-' + (now.getMonth() + 1) + '-' + now.getDate()
   mkdirSync(pathMod.join(TEST_HOME, 'dsh-usage'), { recursive: true })
   writeFileSync(pathMod.join(TEST_HOME, 'dsh-usage', 'usage-ledger.json'), JSON.stringify({
     version: 1,
@@ -172,7 +172,7 @@ console.log('OK   分钱包累计: 消费', r1.spentToday, '->', r2.spentToday, 
 // --- 7. 累计消费：v2 迁移不能重复计数，跨天要把昨日并入 ---
 {
   const pad = (v) => String(v).padStart(2, '0')
-  const dayKey = (d) => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate())
+  const dayKey = (d) => d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate()
   const today = new Date()
   const todayKey = dayKey(today)
   const yesterdayKey = dayKey(new Date(today.getTime() - 86400000))

@@ -176,4 +176,25 @@ console.log('OK  初始渲染不抛错（TDZ 回归）')
 console.log('OK  有地址：标题给"去充值"，点击打开页面')
 console.log('OK  Shift + 点击：不打开页面')
 console.log('OK  无地址：标题退回"点击立即刷新"')
+// 8) 变色阈值必须按币种取：USD 账户下 $50 不能再报"偏紧"
+{
+  const readySeed = (total, currency) => new Map([[0, {
+    state: 'ready', total, toppedUp: total, granted: '0.00', currency, at: Date.now(),
+    spentToday: '0.00', toppedUpToday: '0.00', grantedToday: '0.00', totalSpent: '0.00', totalSince: '',
+  }]])
+  const toneOf = (total, currency) => render(readySeed(total, currency)).props['data-tone']
+
+  assert.equal(toneOf('120.00', 'CNY'), 'ok', 'CNY 充足应为 ok')
+  assert.equal(toneOf('40.00', 'CNY'), 'warn', 'CNY 40 应为 warn')
+  assert.equal(toneOf('5.00', 'CNY'), 'low', 'CNY 5 应为 low')
+
+  assert.equal(toneOf('40.00', 'USD'), 'ok', 'USD 40 应为 ok（不能按人民币 50 报 warn）')
+  assert.equal(toneOf('7.00', 'USD'), 'ok', 'USD 7 正好等于阈值，按开区间算 ok')
+  assert.equal(toneOf('6.99', 'USD'), 'warn', 'USD 6.99 应为 warn')
+  assert.equal(toneOf('1.00', 'USD'), 'low', 'USD 1 应为 low')
+
+  assert.equal(toneOf('40.00', undefined), 'warn', '未知币种按 CNY 阈值兜底')
+  console.log('OK  币种阈值: CNY 50/10 · USD 7/1.5')
+}
+
 console.log('\nchip checks passed')

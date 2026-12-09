@@ -23,9 +23,18 @@ window.__ModuleLoader__.load({
     const REFRESH_URL = '/api/dsh-rail/balance/refresh'
     /** 余额变化慢，60 秒一轮足够；窗口重新获得焦点时也会补一次。 */
     const POLL_MS = 60_000
-    /** 数值分层：低于这两个数就换色（后面可以做成插件配置）。 */
-    const WARN_AT = 50
-    const LOW_AT = 10
+    /**
+     * 数值分层：低于阈值就换色。
+     * **必须按币种给**——写死一个数字时，USD 账户下 $50（≈¥360）就会被标成"偏紧"，
+     * 而真正危险的 $10 反而看着正常。USD 阈值按 ¥7.2/$ 折算取整。
+     */
+    const THRESHOLDS = {
+      CNY: { warn: 50, low: 10 },
+      USD: { warn: 7, low: 1.5 },
+    }
+    function thresholdsFor(currency) {
+      return THRESHOLDS[currency] ?? THRESHOLDS.CNY
+    }
 
     const SIDEBAR_SHEET = '@deepseek-ai/dsh-client-ui-sidebar/SidebarRoot.module.css'
     const SIDEBAR_KEYS = [
@@ -556,11 +565,12 @@ ${row}.${r.selected} .${r.title} {
       })
     }
 
-    function toneOf(raw) {
+    function toneOf(raw, currency) {
       const value = Number.parseFloat(String(raw ?? ''))
       if (!Number.isFinite(value)) return 'ok'
-      if (value < LOW_AT) return 'low'
-      if (value < WARN_AT) return 'warn'
+      const { warn, low } = thresholdsFor(currency)
+      if (value < low) return 'low'
+      if (value < warn) return 'warn'
       return 'ok'
     }
 
@@ -630,7 +640,7 @@ ${row}.${r.selected} .${r.title} {
 
       if (ready) {
         text = formatAmount(snapshot.total)
-        tone = toneOf(snapshot.total)
+        tone = toneOf(snapshot.total, snapshot.currency)
         label = [
           t('balance.updated') + ' ' + clockOf(snapshot.at),
           t('balance.toppedUp') + ' ' + symbol + formatAmount(snapshot.toppedUp),
