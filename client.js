@@ -194,6 +194,31 @@ window.__ModuleLoader__.load({
   background: var(--dsw-alias-border-l2, var(--dsw-alias-label-tertiary));
   opacity: 0.5;
 }
+[data-slot='sidebar.footer.action'] .drl-toggle {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--dsw-radius-xs, 6px);
+  background: transparent;
+  color: var(--dsw-alias-label-tertiary, #8a8f98);
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+[data-slot='sidebar.footer.action'] .drl-toggle:hover {
+  background: var(--dsw-alias-interactive-bg-hover, rgba(0, 0, 0, 0.06));
+  color: var(--dsw-alias-label-primary, #1a1a1a);
+}
+[data-slot='sidebar.footer.action'] .drl-toggle:focus-visible {
+  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, #4d6bfe);
+  outline-offset: 1px;
+}
 [data-dsh-rail-balance-metrics] {
   flex: 0 1 auto;
   min-width: 0;
@@ -359,31 +384,6 @@ ${solid('footerActions')} {
   flex-wrap: wrap;
   align-items: center;
   gap: 4px;
-}
-[data-slot='sidebar.footer.action'] .drl-toggle {
-  flex: none;
-  width: 24px;
-  height: 24px;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  border-radius: var(--dsw-radius-xs, 6px);
-  background: transparent;
-  color: var(--dsw-alias-label-tertiary, #8a8f98);
-  font-size: 13px;
-  line-height: 1;
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
-[data-slot='sidebar.footer.action'] .drl-toggle:hover {
-  background: var(--dsw-alias-interactive-bg-hover, rgba(0, 0, 0, 0.06));
-  color: var(--dsw-alias-label-primary, #1a1a1a);
-}
-[data-slot='sidebar.footer.action'] .drl-toggle:focus-visible {
-  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, #4d6bfe);
-  outline-offset: 1px;
 }
 ${solid('footerActions')} [data-slot='sidebar.footer.action'] {
   display: contents !important;
@@ -911,9 +911,10 @@ ${row}.${r.selected} .${r.title} {
 
           const paint = () => {
             if (disposed) return true
-            /* 完整侧栏：一条规则都不注入，宿主回到原样。 */
+            /* 完整侧栏：宿主覆盖类规则全部去掉，但**保留我们自己组件的样式**
+               （余额条与切换按钮）。之前直接清空会把它们一起弄丢。 */
             if (layoutMode === 'full') {
-              tag.textContent = ''
+              tag.textContent = BASE_CSS
               resolved.root = null
               resolved.panelList = null
               resolved.panelRow = null

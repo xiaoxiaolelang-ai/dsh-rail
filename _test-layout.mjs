@@ -99,8 +99,12 @@ assert.equal(buttonRail.props['data-dsh-rail-layout'], 'rail', '按钮应反映�
 assert.equal(buttonRail.props['aria-label'], '切换到完整侧栏', 'rail 下应提示“切到完整侧栏”')
 buttonRail.props.onClick()
 assert.equal(store.get('dsh-rail:layout'), 'full', '切换后必须写入 localStorage')
-assert.equal(styleTag.textContent, '', '切到 full 后必须清空注入样式，宿主回到原样')
-console.log('OK   切到完整侧栏：样式清空、选择已持久化')
+/* full：宿主覆盖类规则必须消失，但我们自己的组件样式要留着 */
+assert.ok(!styleTag.textContent.includes('grid-template-columns: 40px'), 'full 下不应再有窄轨网格')
+assert.ok(!styleTag.textContent.includes('rowQuickActions'), 'full 下不应再隐藏宿主按钮')
+assert.ok(styleTag.textContent.includes('[data-dsh-rail-balance]'), 'full 下余额条样式必须保留')
+assert.ok(styleTag.textContent.includes('.drl-toggle'), 'full 下切换按钮样式必须保留')
+console.log('OK   切到完整侧栏：宿主覆盖消失、自身样式保留、选择已持久化')
 
 /* 3) 按钮文案跟随模式 */
 const buttonFull = Toggle()
