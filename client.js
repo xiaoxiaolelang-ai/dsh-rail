@@ -296,16 +296,33 @@ window.__ModuleLoader__.load({
      * 40px 宽的窄栏里它们和图标抢同一块地方，点击落在按钮上而不是行本身。
      * 收起时隐藏它们；把侧栏展开后照常可用。
      */
-    function railOverlapCss(n, rowActions, pinIndicator) {
-      const scope = '.' + n.root + '.' + n.collapsed + ' .' + n.panelList
+    /**
+     * 窄轨里行首按钮会盖住图标：宿主的"取消固定"按 order:-1 排在行首，
+     * 40px 宽的一列里它和图标抢同一块地方，点下去命中的是按钮。
+     *
+     * 这条规则**只在窄轨模式下注入**（full 模式整段都不注入），所以不需要
+     * 再判断宿主是否 collapsed——两种侧栏宽度下窄轨都在，按钮都得让开。
+     */
+    function railOverlapCss(n, extras) {
       const rules = []
-      if (rowActions !== null) {
-        rules.push(scope + ' .' + rowActions + ' { display: none !important; }')
+      const scope = '.' + n.root
+      const list = '.' + n.panelList
+      const push = (selector, why) => rules.push(selector + ' { display: none !important; } /* ' + why + ' */')
+
+      if (extras.rowQuickActions !== null) {
+        push(scope + ' .' + extras.rowQuickActions, '窄轨：行内快捷操作会让图标点不到')
       }
-      if (pinIndicator !== null) {
-        rules.push(scope + ' .' + pinIndicator + ' { display: none !important; }')
+      if (extras.pinnedAction !== null) {
+        push(scope + ' .' + extras.pinnedAction, '窄轨：取消固定按钮排在行首，会盖住图标')
       }
-      return rules.length === 0 ? '' : '/* 窄栏：别让行内按钮盖住图标 */\n' + rules.join('\n')
+      if (extras.pinIndicator !== null) {
+        push(scope + ' .' + extras.pinIndicator, '窄轨：固定标记同样占行首')
+      }
+      /* 兜底：面板行里任何嵌套按钮（行本身除外）在 40px 宽的一列里都只会挡路。 */
+      if (n.panelRow !== undefined) {
+        push(scope + ' ' + list + ' .' + n.panelRow + ' button', '窄轨：面板行里的嵌套按钮')
+      }
+      return rules.length === 0 ? '' : '/* 窄轨：别让行内按钮盖住图标 */\n' + rules.join('\n')
     }
 
     function railCss(n, active, extra) {
@@ -966,6 +983,7 @@ ${row}.${r.selected} .${r.title} {
             /* 窄栏里会盖住图标的两类元素：解析不到就跳过（旧宿主没有这些类名）。 */
             const rowsQuick = resolveOptional(ROWS_SHEET, 'rowQuickActions')
             const rowsPin = resolveOptional(ROWS_SHEET, 'pinIndicator')
+            const rowsPinnedAction = resolveOptional(ROWS_SHEET, 'pinnedAction')
             const parts = [BASE_CSS]
             if (browser !== null) parts.push(insetCss(browser.root))
             if (rows !== null) parts.push(hierarchyCss(rows))
@@ -991,7 +1009,11 @@ ${row}.${r.selected} .${r.title} {
               resolved.root = sidebar.root
               resolved.panelList = sidebar.panelList
               resolved.panelRow = sidebar.panelRow
-              const overlap = railOverlapCss(sidebar, rowsQuick, rowsPin)
+              const overlap = railOverlapCss(sidebar, {
+                rowQuickActions: rowsQuick,
+                pinnedAction: rowsPinnedAction,
+                pinIndicator: rowsPin,
+              })
               if (overlap !== '') parts.push(overlap)
             }
             if (rowsStruct !== null) {
