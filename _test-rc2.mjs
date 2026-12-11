@@ -127,6 +127,7 @@ if (MODE === 'rc2') {
   assert.ok(css.includes('.wtg9ga_root.wtg9ga_collapsed'), '旧宿主的 collapsed 例外仍在')
   assert.ok(css.includes('.wtg9ga_panelActive::before'), '旧宿主的强调条必须保留')
   assert.ok(!css.includes('panelEntry'), '旧宿主不该出现 panelEntry 规则')
+  if (css.includes('undefined')) { const i = css.indexOf('undefined'); console.log('DEBUG', JSON.stringify(css.slice(Math.max(0, i - 140), i + 60))) }
   assert.ok(!css.includes('undefined'), '产出里不能有 undefined')
   console.log('OK  legacy：panelActive 强调条仍在，且不引入 panelEntry 规则')
 }

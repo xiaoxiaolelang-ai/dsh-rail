@@ -20,7 +20,7 @@ const REFRESH_PATH = '/api/dsh-rail/balance/refresh'
 const CACHE_MS = 30_000
 const API_KEY_REF = 'DEEPSEEK_API_KEY'
 const API_URL = 'https://api.deepseek.com/user/balance'
-const VERSION = '0.4.1'
+const VERSION = '0.5.0'
 
 export const inject = ['connection']
 
@@ -41,10 +41,17 @@ const dayState = {
   spent: 0,
   upSum: 0,
   grSum: 0,
-  /** 已完成日期的消费合计；展示时再叠加今天的 spent，避免同一天重复计。 */
+  /** 已完成日期的消费合计（**当前币种**）；展示时再叠加今天的 spent。 */
   totalSpent: 0,
   /** 累计从哪一天开始记（本地日期键），用来在悬浮说明里标注口径。 */
   since: '',
+  /**
+   * 按币种分桶的历史累计。CNY 与 USD 的数字不能相加——混在一起再挂个符号
+   * 会得出"¥30.73 + $2.00 = 32.73"这种没有意义的数。这里各记各的。
+   */
+  totals: {},
+  /** 每个币种的累计起始日：切换币种不该把另一币种的起始日抹掉。 */
+  sinceOf: {},
   /** 记账币种：币种变了，差值就不可比，必须重开窗口。 */
   currency: '',
   /** 今日消费里有多少来自赠金（含过期），用来解释"消费"的构成。 */
@@ -57,6 +64,37 @@ const dayState = {
 function stateFile() {
   const home = process.env.DSH_HOME === undefined || process.env.DSH_HOME === '' ? join(homedir(), '.dsh') : process.env.DSH_HOME
   return join(home, 'dsh-rail', 'day-spend.json')
+}
+
+/** 把可能缺失/含脏值的按币种累计整理成干净的对象。 */
+function normalizeTotals(raw, legacyCurrency, legacyTotal) {
+  const out = {}
+  if (raw !== null && typeof raw === 'object') {
+    for (const [currency, amount] of Object.entries(raw)) {
+      const value = Number(amount)
+      if (currency !== '' && Number.isFinite(value) && value >= 0) out[currency] = round2(value)
+    }
+  }
+  if (Object.keys(out).length === 0 && Number.isFinite(Number(legacyTotal))) {
+    const currency = typeof legacyCurrency === 'string' && legacyCurrency !== '' ? legacyCurrency : 'CNY'
+    const value = Number(legacyTotal)
+    if (value > 0) out[currency] = round2(value)
+  }
+  return out
+}
+
+function normalizeSinceOf(raw, legacyCurrency, legacySince, key) {
+  const out = {}
+  if (raw !== null && typeof raw === 'object') {
+    for (const [currency, day] of Object.entries(raw)) {
+      if (currency !== '' && typeof day === 'string' && day !== '') out[currency] = day
+    }
+  }
+  if (Object.keys(out).length === 0 && typeof legacySince === 'string' && legacySince !== '') {
+    const currency = typeof legacyCurrency === 'string' && legacyCurrency !== '' ? legacyCurrency : 'CNY'
+    out[currency] = legacySince
+  }
+  return out
 }
 
 function readPersisted() {
@@ -74,6 +112,9 @@ function readPersisted() {
            老文件（v2）没有这个字段 → 记为 0：把当日的值也写进来会重复计算成两倍。 */
         totalSpent: Number.isFinite(Number(saved.totalSpent)) ? Number(saved.totalSpent) : 0,
         since: typeof saved.since === 'string' && saved.since !== '' ? saved.since : saved.key,
+        /* 老文件（v4 及以前）只有单个 totalSpent/since：把它归到当时的币种名下。 */
+        totals: normalizeTotals(saved.totals, saved.currency, saved.totalSpent),
+        sinceOf: normalizeSinceOf(saved.sinceOf, saved.currency, saved.since, saved.key),
         currency: typeof saved.currency === 'string' ? saved.currency : '',
         grantedSpent: Number.isFinite(Number(saved.grantedSpent)) ? Number(saved.grantedSpent) : 0,
         drift: Number.isFinite(Number(saved.drift)) ? Number(saved.drift) : 0,
@@ -116,15 +157,29 @@ function stampDaySpend(value) {
       dayState.spent = round2(saved.spent)
       dayState.upSum = round2(saved.upSum)
       dayState.grSum = round2(saved.grSum)
+      dayState.totals = saved.totals ?? {}
+      dayState.sinceOf = saved.sinceOf ?? {}
       dayState.totalSpent = round2(saved.totalSpent)
       dayState.since = saved.since
       dayState.currency = saved.currency
       dayState.grantedSpent = round2(saved.grantedSpent)
       dayState.drift = saved.drift
     } else {
-      /* 换日：把上一日（如果有）的消费并入累计，再重新取基准。 */
-      dayState.totalSpent = saved === null ? 0 : round2(saved.totalSpent + saved.spent)
-      dayState.since = saved === null ? key : saved.since
+      /* 换日：把上一日（如果有）的消费并入累计，再重新取基准。
+         并入的是"上一日那个币种"的桶——昨天的 ¥ 不能加到今天的 $ 上。 */
+      const previousCurrency = saved !== null && typeof saved.currency === 'string' && saved.currency !== ''
+        ? saved.currency
+        : 'CNY'
+      const carried = saved === null ? 0 : round2((saved.totals?.[previousCurrency] ?? 0) + saved.spent)
+      dayState.totals = saved === null ? {} : { ...(saved.totals ?? {}) }
+      if (saved !== null && carried > 0) dayState.totals[previousCurrency] = carried
+      dayState.sinceOf = saved === null ? {} : { ...(saved.sinceOf ?? {}) }
+      if (saved !== null) {
+        const previousSince = dayState.sinceOf[previousCurrency] ?? saved.since ?? saved.key
+        if (previousSince !== '') dayState.sinceOf[previousCurrency] = previousSince
+      }
+      dayState.totalSpent = round2(dayState.totals[previousCurrency] ?? 0)
+      dayState.since = dayState.sinceOf[previousCurrency] ?? (saved === null ? key : saved.key)
       dayState.upBase = round2(up)
       dayState.grBase = round2(gr)
       dayState.spent = 0
@@ -136,9 +191,18 @@ function stampDaySpend(value) {
     dirty = true
   }
 
-  /* 币种变了：CNY 与 USD 的差值不可比，继续算只会得出无意义的数字。
-     保留累计（那是历史事实），把今日与基准重开。 */
+  /* 币种变了：差值不可比，把今天的窗口重开；**累计按币种各记各的**，
+     所以这里不能清掉 totalSpent——那会把另一币种的历史一起抹掉。 */
   if (wallet !== '' && dayState.currency !== '' && wallet !== dayState.currency) {
+    /* 先把"被关掉的那个币种"今天已经花掉的钱并进它自己的桶：
+       否则切走之后这笔消费就再也找不到了。 */
+    const outgoing = dayState.currency
+    if (dayState.spent > 0) {
+      dayState.totals[outgoing] = round2((dayState.totals[outgoing] ?? 0) + dayState.spent)
+    }
+    if (dayState.sinceOf[outgoing] === undefined && dayState.since !== '') {
+      dayState.sinceOf[outgoing] = dayState.since
+    }
     dayState.currency = wallet
     dayState.upBase = round2(up)
     dayState.grBase = round2(gr)
@@ -147,9 +211,13 @@ function stampDaySpend(value) {
     dayState.grSum = 0
     dayState.grantedSpent = 0
     dayState.drift = 0
+    if (!Number.isFinite(dayState.totals[wallet])) dayState.totals[wallet] = 0
+    if (dayState.sinceOf[wallet] === undefined) dayState.sinceOf[wallet] = key
     dirty = true
   } else if (wallet !== '' && dayState.currency === '') {
     dayState.currency = wallet
+    if (!Number.isFinite(dayState.totals[wallet])) dayState.totals[wallet] = 0
+    if (dayState.sinceOf[wallet] === undefined) dayState.sinceOf[wallet] = key
     dirty = true
   }
 
@@ -189,7 +257,8 @@ function stampDaySpend(value) {
   if (dirty) {
     persistState({
       // v 是状态文件格式版本：以后再加字段时按 v 做迁移，而不是清空重算。
-      v: 4,
+      // v5：累计改成按币种分桶（totals/sinceOf）；totalSpent/since 仍写，供旧读者使用。
+      v: 5,
       key: dayState.key,
       upBase: dayState.upBase,
       grBase: dayState.grBase,
@@ -198,6 +267,8 @@ function stampDaySpend(value) {
       grSum: dayState.grSum,
       totalSpent: dayState.totalSpent,
       since: dayState.since,
+      totals: { ...dayState.totals },
+      sinceOf: { ...dayState.sinceOf },
       currency: dayState.currency,
       grantedSpent: dayState.grantedSpent,
       drift: dayState.drift,
@@ -209,8 +280,11 @@ function stampDaySpend(value) {
   value.spentToday = dayState.spent.toFixed(2)
   value.toppedUpToday = dayState.upSum.toFixed(2)
   value.grantedToday = dayState.grSum.toFixed(2)
-  value.totalSpent = (dayState.totalSpent + dayState.spent).toFixed(2)
-  value.totalSince = dayState.since
+  /* 累计只算当前币种的桶：CNY 与 USD 的数字不能相加。 */
+  const bucketCurrency = dayState.currency !== '' ? dayState.currency : 'CNY'
+  const bucketTotal = Number.isFinite(dayState.totals[bucketCurrency]) ? dayState.totals[bucketCurrency] : 0
+  value.totalSpent = (bucketTotal + dayState.spent).toFixed(2)
+  value.totalSince = dayState.sinceOf[bucketCurrency] ?? dayState.since
   value.currency = dayState.currency
   value.grantedSpentToday = dayState.grantedSpent.toFixed(2)
   value.drift = dayState.drift.toFixed(2)

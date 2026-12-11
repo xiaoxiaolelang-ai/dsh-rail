@@ -268,6 +268,35 @@ console.log('OK   分钱包累计: 消费', r1.spentToday, '->', r2.spentToday, 
   console.log('OK   币种切换: CNY 2.00 -> USD 重开 -> 0.50')
 }
 
+// --- 9b. 累计按币种分桶：切到 USD 不能把 CNY 的历史算进来 ---
+{
+  const statePath = pathMod.join(TEST_HOME, 'dsh-rail', 'day-spend.json')
+  rmSync(statePath, { force: true })
+  const fresh = async (tag) => {
+    const url = 'file://' + path.join(here, 'index.js').replace(/\\/g, '/') + '?bucket=' + tag
+    return (await import(url)).stampDaySpend
+  }
+  const stamp = await fresh('9b')
+  const cny1 = { total: '20.00', toppedUp: '20.00', granted: '0.00', currency: 'CNY' }
+  stamp(cny1)
+  const cny2 = { total: '15.00', toppedUp: '15.00', granted: '0.00', currency: 'CNY' }
+  stamp(cny2)
+  assert.equal(cny2.totalSpent, '5.00', 'CNY 累计应为 5.00')
+  const usd1 = { total: '3.00', toppedUp: '3.00', granted: '0.00', currency: 'USD' }
+  stamp(usd1)
+  assert.equal(usd1.totalSpent, '0.00', '刚换到 USD：累计只算 USD 的桶，不能是 5.00')
+  const usd2 = { total: '2.00', toppedUp: '2.00', granted: '0.00', currency: 'USD' }
+  stamp(usd2)
+  assert.equal(usd2.totalSpent, '1.00', 'USD 累计只含 USD 的 1.00')
+  const back = { total: '11.00', toppedUp: '11.00', granted: '0.00', currency: 'CNY' }
+  stamp(back)
+  /* 切回 CNY 会重开窗口（不同币种的余额不可比），所以今天从 0 起算；
+     累计只取 CNY 桶里的 5.00 —— 关键是不能把 USD 的 1.00 加进来。 */
+  assert.equal(back.totalSpent, '5.00', '切回 CNY：累计只含 CNY 的 5.00，不含 USD')
+  assert.equal(back.spentToday, '0.00', '切回 CNY 会重开当日窗口，不把跨币种差值当消费')
+  console.log('OK   累计按币种分桶: CNY 5.00 / USD 1.00 / 切回 CNY 只取 5.00')
+}
+
 // --- 10. 赠金减少：计入消费，但单独标注构成 ---
 {
   const statePath = pathMod.join(TEST_HOME, 'dsh-rail', 'day-spend.json')
@@ -323,7 +352,9 @@ console.log('OK   分钱包累计: 消费', r1.spentToday, '->', r2.spentToday, 
   const saved = JSON.parse(readFileSync(statePath, "utf8"))
   assert.equal(saved.spent, 2.46, "恢复旧值后必须归整到分")
   assert.equal(saved.totalSpent, 30.73, "累计同样要归整")
-  assert.equal(saved.v, 4, "写回时升级到 v4")
+  assert.equal(saved.v, 5, "写回时升级到 v5（累计按币种分桶）")
+  assert.ok(saved.totals !== null && typeof saved.totals === "object", "必须写出按币种分桶的累计")
+  assert.ok(saved.sinceOf !== null && typeof saved.sinceOf === "object", "必须写出每币种的起始日")
   assert.equal(saved.currency, "CNY", "认领币种")
   console.log("OK   旧浮点尾巴清理: spent " + saved.spent + " / 累计 " + saved.totalSpent)
 }

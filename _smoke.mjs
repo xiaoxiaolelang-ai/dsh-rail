@@ -91,7 +91,11 @@ if (captured === null) throw new Error('module factory was not captured')
 const mod = captured.factory((id) => (id === 'react' ? React : (() => { throw new Error(id) })()))
 mod.apply(ctx)
 
-const css = styleTags.map((tag) => tag.textContent).join('\n')
+/* 宿主类名形如 .wtg9ga_root（前缀是内容哈希，换版本就变）。
+   断言只关心"哪个键"和"规则内容"，所以先把前缀抹掉，避免宿主一升级测试就假红。 */
+const normalize = (text) => String(text).replace(/\.([A-Za-z0-9]+)_([A-Za-z0-9]+)/g, '.@$2')
+const rawCss = styleTags.map((tag) => tag.textContent).join('\n')
+const css = normalize(rawCss)
 
 const checks = [
   ['.wtg9ga_root', 'sidebar root grid'],
@@ -125,7 +129,7 @@ const checks = [
   ['.wtg9ga_root.wtg9ga_collapsed .wtg9ga_panelList .wnFoaW_pinIndicator { display: none !important; }', '窄栏隐藏固定标记'],
 ]
 for (const [needle, label] of checks) {
-  console.log((css.includes(needle) ? 'OK   ' : 'FAIL ') + label)
+  console.log((css.includes(normalize(needle)) ? 'OK   ' : 'FAIL ') + label)
 }
 for (const bad of ['undefined', 'null}', 'NaN']) {
   if (css.includes(bad)) console.log('FAIL  output contains ' + bad)
@@ -135,6 +139,7 @@ console.log((/\.wnFoaW_rowQuickActions \{ display: none/.test(css) && !css.inclu
 console.log((css.includes('--dsh-rail-head') ? 'FAIL ' : 'OK   ') + 'no leftover head variable in css')
 console.log((/top:\s*calc\(var\(--dsh-rail-guide-top/.test(css) ? 'FAIL ' : 'OK   ') + 'guide top has no css arithmetic')
 console.log((css.includes('--dsh-rail-guide-top,') ? 'FAIL ' : 'OK   ') + 'guide top has no literal fallback')
+console.log((/\.(wtg9ga|wnFoaW|GAkraW)_/.test(css) ? 'FAIL ' : 'OK   ') + '断言与宿主类名前缀解耦')
 console.log('registrations:', JSON.stringify(registrations.map((r) => r.id ?? r.key)))
 console.log('style tags:', styleTags.length, 'chars:', css.length)
 console.log('---- css ----')

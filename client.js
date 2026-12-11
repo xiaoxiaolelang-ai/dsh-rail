@@ -48,6 +48,12 @@ window.__ModuleLoader__.load({
       'regionArea',
       'footArea',
       'footerActions',
+      /* rc.2 起的面板层级：可选，缺了只少对应规则（逐键解析不会整组失效）。 */
+      'panelEntry',
+      'panelEntryActive',
+      'panelEntryWide',
+      'panelActive',
+      'scrollArea',
     ]
     const BROWSER_SHEET = '@deepseek-ai/dsh-client-ui-workspace/WorkspaceBrowser.module.css'
     const ROWS_SHEET = '@deepseek-ai/dsh-client-ui-workspace/Rows.module.css'
@@ -82,19 +88,31 @@ window.__ModuleLoader__.load({
     /** 单个类名的"可选"解析：拿不到就返回 null，绝不让整张表失效。 */
     function resolveOptional(sheet, key) {
       const names = resolveNames(sheet, [key])
-      return names === null ? null : names[key]
+      return typeof names[key] === 'string' ? names[key] : null
     }
 
+    /**
+     * 逐键解析宿主类名。
+     * **缺哪个就少哪个**——以前只要有一个键没命中就整组返回 null，宿主改一个类名
+     * 就会让整段窄轨样式消失，而且没有任何报错。需要"必须都齐"的调用方用 requireKeys。
+     */
     function resolveNames(sheet, keys) {
-      if (typeof document === 'undefined') return null
+      if (typeof document === 'undefined') return {}
       const tag = document.querySelector('style[data-plugin-css="' + sheet + '"]')
-      if (tag === null) return null
+      if (tag === null) return {}
       const text = tag.textContent || ''
       const names = {}
       for (const key of keys) {
         const match = text.match(new RegExp('\\.([A-Za-z0-9_-]+_' + key + ')(?![A-Za-z0-9_-])'))
-        if (match === null) return null
-        names[key] = match[1]
+        if (match !== null) names[key] = match[1]
+      }
+      return names
+    }
+
+    /** 要求这些键都在；缺一个就返回 null（调用方据此跳过整组规则）。 */
+    function requireKeys(names, keys) {
+      for (const key of keys) {
+        if (names === null || names === undefined || typeof names[key] !== 'string') return null
       }
       return names
     }
@@ -923,24 +941,20 @@ ${row}.${r.selected} .${r.title} {
               resolved.groupSection = null
               return true
             }
-            const sidebar = resolveNames(SIDEBAR_SHEET, SIDEBAR_KEYS)
-            const browser = resolveNames(BROWSER_SHEET, ['root'])
-            const rows = resolveNames(ROWS_SHEET, ['sessionRow', 'title', 'selected'])
+            /* 先逐键取到全部可用类名，再按"这组规则需要哪些键"去要求。 */
+            const sidebarAll = resolveNames(SIDEBAR_SHEET, SIDEBAR_KEYS)
+            const sidebar = requireKeys(sidebarAll, ['root', 'panelList', 'panelRow'])
+            const browser = requireKeys(resolveNames(BROWSER_SHEET, ['root']), ['root'])
+            const rows = requireKeys(resolveNames(ROWS_SHEET, ['sessionRow', 'title', 'selected']), ['sessionRow', 'title', 'selected'])
             // 结构层次用到的类名单独解析：解析不到就只跳过这几条规则，
             // 不能让整个侧栏皮肤跟着失效。
             /* 0.2.2-rc.2 把 panelActive 改名为 panelEntryActive，并多了一层 panelEntry。
                两套名字都试：新宿主生效，旧宿主仍走原路径。 */
-            const railActiveNew = resolveNames(SIDEBAR_SHEET, ['panelEntryActive'])
-            const railActiveOld = resolveNames(SIDEBAR_SHEET, ['panelActive'])
-            const railEntry = resolveNames(SIDEBAR_SHEET, ['panelEntry'])
-            const railEntryWide = resolveNames(SIDEBAR_SHEET, ['panelEntryWide'])
-            const railScrollArea = resolveNames(SIDEBAR_SHEET, ['scrollArea'])
-            const railActive = railActiveNew ?? railActiveOld
-            const browserStruct = resolveNames(BROWSER_SHEET, ['groupSection', 'flatList'])
-            const rowsStruct = resolveNames(ROWS_SHEET, ['projectRow', 'slot'])
+            const browserStruct = requireKeys(resolveNames(BROWSER_SHEET, ['groupSection', 'flatList']), ['groupSection', 'flatList'])
+            const rowsStruct = requireKeys(resolveNames(ROWS_SHEET, ['projectRow', 'slot']), ['projectRow', 'slot'])
             // 拖拽指示器的类名是"可选"的：有就加 :not 守卫，没有就不加守卫。
-            const browserDrop = resolveNames(BROWSER_SHEET, ['workspaceDropBefore', 'workspaceDropAfter'])
-            const rowsDrop = resolveNames(ROWS_SHEET, ['dropBefore', 'dropAfter'])
+            const browserDrop = requireKeys(resolveNames(BROWSER_SHEET, ['workspaceDropBefore', 'workspaceDropAfter']), ['workspaceDropBefore', 'workspaceDropAfter'])
+            const rowsDrop = requireKeys(resolveNames(ROWS_SHEET, ['dropBefore', 'dropAfter']), ['dropBefore', 'dropAfter'])
             /* 窄栏里会盖住图标的两类元素：解析不到就跳过（旧宿主没有这些类名）。 */
             const rowsQuick = resolveOptional(ROWS_SHEET, 'rowQuickActions')
             const rowsPin = resolveOptional(ROWS_SHEET, 'pinIndicator')
@@ -959,11 +973,11 @@ ${row}.${r.selected} .${r.title} {
             if (sidebar !== null) {
               parts.push(railCss(
                 sidebar,
-                railActive === null ? null : (railActive.panelEntryActive ?? railActive.panelActive),
+                sidebarAll.panelEntryActive ?? sidebarAll.panelActive ?? null,
                 {
-                  entry: railEntry === null ? null : railEntry.panelEntry,
-                  wide: railEntryWide === null ? null : railEntryWide.panelEntryWide,
-                  scrollArea: railScrollArea === null ? null : railScrollArea.scrollArea,
+                  entry: sidebarAll.panelEntry ?? null,
+                  wide: sidebarAll.panelEntryWide ?? null,
+                  scrollArea: sidebarAll.scrollArea ?? null,
                 },
               ))
               resolved.root = sidebar.root
