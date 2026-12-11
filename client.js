@@ -318,8 +318,10 @@ window.__ModuleLoader__.load({
       if (extras.pinIndicator !== null) {
         push(scope + ' .' + extras.pinIndicator, '窄轨：固定标记同样占行首')
       }
-      /* 兜底：面板行里任何嵌套按钮（行本身除外）在 40px 宽的一列里都只会挡路。 */
-      if (n.panelRow !== undefined) {
+      /* 兜底：面板行里任何嵌套按钮（行本身除外）在 40px 宽的一列里都只会挡路。
+         **必须先确认 .panelRow 本身就是 <button>**：如果它是包裹层，这条规则会把
+         整列入口按钮一起藏掉——那比按钮盖住图标严重得多。 */
+      if (n.panelRow !== undefined && extras.panelRowIsButton === true) {
         push(scope + ' ' + list + ' .' + n.panelRow + ' button', '窄轨：面板行里的嵌套按钮')
       }
       return rules.length === 0 ? '' : '/* 窄轨：别让行内按钮盖住图标 */\n' + rules.join('\n')
@@ -1009,10 +1011,21 @@ ${row}.${r.selected} .${r.title} {
               resolved.root = sidebar.root
               resolved.panelList = sidebar.panelList
               resolved.panelRow = sidebar.panelRow
+              let panelRowIsButton = false
+              try {
+                const sample = typeof document.querySelector === 'function'
+                  ? document.querySelector('.' + sidebar.panelRow)
+                  : null
+                panelRowIsButton = sample !== null && sample !== undefined
+                  && String(sample.tagName ?? '').toUpperCase() === 'BUTTON'
+              } catch {
+                panelRowIsButton = false
+              }
               const overlap = railOverlapCss(sidebar, {
                 rowQuickActions: rowsQuick,
                 pinnedAction: rowsPinnedAction,
                 pinIndicator: rowsPin,
+                panelRowIsButton,
               })
               if (overlap !== '') parts.push(overlap)
             }

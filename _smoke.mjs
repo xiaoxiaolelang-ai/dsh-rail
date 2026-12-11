@@ -41,9 +41,13 @@ globalThis.document = {
   documentElement: { hasAttribute: () => false },
   querySelector: (selector) => {
     const match = selector.match(/data-plugin-css="(.+)"\]$/)
-    if (!match) return null
-    const text = HASHLESS[match[1]]
-    return text === undefined ? null : { textContent: text }
+    if (match) {
+      const text = HASHLESS[match[1]]
+      return text === undefined ? null : { textContent: text }
+    }
+    /* 面板行本身就是 <button>（当前宿主形态）：让运行时探测能通过 */
+    if (/\.wtg9ga_panelRow$/.test(selector)) return { tagName: 'BUTTON' }
+    return null
   },
   createElement: () => ({ dataset: {}, textContent: '', remove() {} }),
   addEventListener: () => {},
