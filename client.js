@@ -52,6 +52,32 @@ window.__ModuleLoader__.load({
     const BROWSER_SHEET = '@deepseek-ai/dsh-client-ui-workspace/WorkspaceBrowser.module.css'
     const ROWS_SHEET = '@deepseek-ai/dsh-client-ui-workspace/Rows.module.css'
 
+    /* —— 布局模式 ——
+       默认还是图标栏；用户可以切成"完整侧栏"（不注入窄轨网格，完全交还宿主）。
+       选择存在 localStorage：不写配置、不用重启，点一下就换。 */
+    const LAYOUT_KEY = 'dsh-rail:layout'
+    const layoutListeners = new Set()
+    let layoutMode = 'rail'
+    try {
+      const saved = window.localStorage.getItem(LAYOUT_KEY)
+      if (saved === 'full' || saved === 'rail') layoutMode = saved
+    } catch {}
+
+    function subscribeLayout(listener) {
+      layoutListeners.add(listener)
+      return () => layoutListeners.delete(listener)
+    }
+
+    function setLayoutMode(next) {
+      const value = next === 'full' ? 'full' : 'rail'
+      if (value === layoutMode) return
+      layoutMode = value
+      try {
+        window.localStorage.setItem(LAYOUT_KEY, value)
+      } catch {}
+      for (const listener of layoutListeners) listener()
+    }
+
     /** 从注入的 CSS Module 里取 `<hash>_<local>` 形式的真实类名。 */
     /** 单个类名的"可选"解析：拿不到就返回 null，绝不让整张表失效。 */
     function resolveOptional(sheet, key) {
@@ -334,6 +360,31 @@ ${solid('footerActions')} {
   align-items: center;
   gap: 4px;
 }
+[data-slot='sidebar.footer.action'] .drl-toggle {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--dsw-radius-xs, 6px);
+  background: transparent;
+  color: var(--dsw-alias-label-tertiary, #8a8f98);
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+[data-slot='sidebar.footer.action'] .drl-toggle:hover {
+  background: var(--dsw-alias-interactive-bg-hover, rgba(0, 0, 0, 0.06));
+  color: var(--dsw-alias-label-primary, #1a1a1a);
+}
+[data-slot='sidebar.footer.action'] .drl-toggle:focus-visible {
+  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, #4d6bfe);
+  outline-offset: 1px;
+}
 ${solid('footerActions')} [data-slot='sidebar.footer.action'] {
   display: contents !important;
 }
@@ -605,6 +656,25 @@ ${row}.${r.selected} .${r.title} {
       return pad(date.getHours()) + ':' + pad(date.getMinutes())
     }
 
+    /**
+     * 布局切换按钮：图标栏 ⇄ 完整侧栏。
+     * 放在页脚动作区，与余额条并列；点了立刻生效（写 localStorage + 重画样式）。
+     */
+    function LayoutToggle() {
+      const t = LayoutToggle.translate ?? ((key) => key)
+      const mode = React.useSyncExternalStore(subscribeLayout, () => layoutMode, () => layoutMode)
+      const toFull = mode === 'rail'
+      const label = toFull ? t('layout.toFull') : t('layout.toRail')
+      return React.createElement('button', {
+        type: 'button',
+        className: 'drl-toggle',
+        'data-dsh-rail-layout': mode,
+        'aria-label': label,
+        title: label,
+        onClick: () => setLayoutMode(toFull ? 'full' : 'rail'),
+      }, React.createElement('span', { className: 'drl-toggle-icon', 'aria-hidden': 'true' }, toFull ? '≡' : '▤'))
+    }
+
     function BalanceChip() {
       const [snapshot, setSnapshot] = React.useState(null)
       const [pending, setPending] = React.useState(true)
@@ -776,6 +846,8 @@ ${row}.${r.selected} .${r.title} {
       'balance.checking': '读取余额…',
       'balance.signedOut': '未登录',
       'balance.signedOutHint': '没有可用的 DeepSeek 账号或 API Key，先在设置里登录或填 Key',
+      'layout.toFull': '切换到完整侧栏',
+      'layout.toRail': '切换为图标栏',
       'balance.unavailable': '余额暂不可用',
       'balance.updated': '更新于',
       'balance.toppedUp': '充值',
@@ -796,6 +868,8 @@ ${row}.${r.selected} .${r.title} {
       'balance.checking': 'Reading balance…',
       'balance.signedOut': 'Not signed in',
       'balance.signedOutHint': 'No DeepSeek account or API key is available. Sign in or add a key in Settings.',
+      'layout.toFull': 'Switch to the full sidebar',
+      'layout.toRail': 'Switch to the icon rail',
       'balance.unavailable': 'Balance unavailable',
       'balance.updated': 'Updated',
       'balance.toppedUp': 'Topped up',
@@ -824,6 +898,7 @@ ${row}.${r.selected} .${r.title} {
           return value === key ? zh[key] ?? key : value
         }
         BalanceChip.translate = t
+        LayoutToggle.translate = t
 
         ctx.effect(() => {
           const tag = document.createElement('style')
@@ -836,6 +911,17 @@ ${row}.${r.selected} .${r.title} {
 
           const paint = () => {
             if (disposed) return true
+            /* 完整侧栏：一条规则都不注入，宿主回到原样。 */
+            if (layoutMode === 'full') {
+              tag.textContent = ''
+              resolved.root = null
+              resolved.panelList = null
+              resolved.panelRow = null
+              resolved.projectRow = null
+              resolved.sessionRow = null
+              resolved.groupSection = null
+              return true
+            }
             const sidebar = resolveNames(SIDEBAR_SHEET, SIDEBAR_KEYS)
             const browser = resolveNames(BROWSER_SHEET, ['root'])
             const rows = resolveNames(ROWS_SHEET, ['sessionRow', 'title', 'selected'])
@@ -912,7 +998,10 @@ ${row}.${r.selected} .${r.title} {
             }, 15_000)
           }
 
+          const stopLayout = subscribeLayout(() => { paint() })
+
           return () => {
+            stopLayout()
             disposed = true
             if (timer !== 0) window.clearTimeout(timer)
             if (observer !== null) observer.disconnect()
@@ -1160,6 +1249,12 @@ ${row}.${r.selected} .${r.title} {
           ctx.slots.register(
             { name: 'sidebar.footer.action', id: 'dsh-rail-balance', order: -10, locale: NS },
             BalanceChip,
+          ),
+        )
+        ctx.slots.inject('sidebar.footer.action', () =>
+          ctx.slots.register(
+            { name: 'sidebar.footer.action', id: 'dsh-rail-layout', order: 0, locale: NS },
+            LayoutToggle,
           ),
         )
       },

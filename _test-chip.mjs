@@ -36,6 +36,7 @@ const React = {
   useEffect: () => {},
   useRef: (value) => ({ current: value ?? null }),
   useCallback: (fn) => fn,
+  useSyncExternalStore: (_subscribe, get) => get(),
 }
 
 let captured = null
@@ -70,12 +71,12 @@ const ctx = {
   locale: { register: () => () => {}, bind: () => (key) => key },
   slots: {
     inject: (_key, cb) => { cb() },
-    register: (options, component) => { components[options.name ?? options.key] = component; return () => {} },
+    register: (options, component) => { components[options.id ?? options.name ?? options.key] = component; return () => {} },
   },
 }
 captured.factory((id) => { if (id === 'react') return React; throw new Error('unexpected require ' + id) }).apply(ctx)
 
-const Chip = components['sidebar.footer.action']
+const Chip = components['dsh-rail-balance']
 assert.equal(typeof Chip, 'function', 'balance chip must be registered')
 
 function render(seeds) {

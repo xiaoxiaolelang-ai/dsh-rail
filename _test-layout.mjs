@@ -1,0 +1,113 @@
+/**
+ * 布局切换自检：图标栏 ⇄ 完整侧栏。
+ *
+ * 验证的是"行为"，不是"有这段字符串"：
+ *   1. 默认（rail）注入窄轨网格
+ *   2. 切到 full 后，注入的样式被清空（宿主回到原样）
+ *   3. 选择被写进 localStorage，重开仍是 full
+ *   4. 切换按钮本身可渲染，点击后切换模式，且 aria-label 跟随状态
+ */
+import fs from 'node:fs'
+import assert from 'node:assert'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const here = dirname(fileURLToPath(import.meta.url))
+const source = fs.readFileSync(join(here, 'client.js'), 'utf8')
+
+const SHEETS = {
+  '@deepseek-ai/dsh-client-ui-sidebar/SidebarRoot.module.css':
+    '.wtg9ga_root{}.wtg9ga_collapsed{}.wtg9ga_logoRow{}.wtg9ga_newSession{}.wtg9ga_panelList{}.wtg9ga_panelRow{}.wtg9ga_panelEntry{}.wtg9ga_panelEntryActive{}.wtg9ga_panelEntryWide{}.wtg9ga_panelTitle{}.wtg9ga_regionArea{}.wtg9ga_footArea{}.wtg9ga_footerActions{}.wtg9ga_scrollArea{}.wtg9ga_panelActive{}',
+  '@deepseek-ai/dsh-client-ui-workspace/WorkspaceBrowser.module.css':
+    '.GAkraW_root{}.GAkraW_groupSection{}.GAkraW_flatList{}.GAkraW_workspaceDropBefore{}.GAkraW_workspaceDropAfter{}',
+  '@deepseek-ai/dsh-client-ui-workspace/Rows.module.css':
+    '.wnFoaW_sessionRow{}.wnFoaW_title{}.wnFoaW_selected{}.wnFoaW_projectRow{}.wnFoaW_slot{}.wnFoaW_dropBefore{}.wnFoaW_dropAfter{}.wnFoaW_rowQuickActions{}.wnFoaW_pinIndicator{}',
+}
+
+const store = new Map()
+let styleTag = null
+let captured = null
+
+globalThis.window = {
+  __ModuleLoader__: { load: (entry) => { captured = entry } },
+  setInterval: () => 0,
+  clearInterval: () => {},
+  setTimeout: () => 0,
+  clearTimeout: () => {},
+  addEventListener: () => {},
+  removeEventListener: () => {},
+  getComputedStyle: () => ({ paddingTop: '8px' }),
+  localStorage: {
+    getItem: (key) => (store.has(key) ? store.get(key) : null),
+    setItem: (key, value) => store.set(key, String(value)),
+    removeItem: (key) => store.delete(key),
+  },
+}
+globalThis.MutationObserver = class { observe() {} disconnect() {} }
+globalThis.document = {
+  body: {},
+  head: { appendChild: (tag) => { styleTag = tag } },
+  createElement: () => ({ dataset: {}, textContent: '', remove() {}, style: { setProperty() {} } }),
+  querySelector: (selector) => {
+    const css = selector.match(/data-plugin-css="(.+)"\]$/)
+    if (css !== null) return SHEETS[css[1]] === undefined ? null : { textContent: SHEETS[css[1]] }
+    if (selector.startsWith('style[data-dsh-rail')) return styleTag
+    return null
+  },
+  addEventListener: () => {},
+  removeEventListener: () => {},
+  hidden: false,
+}
+
+const React = {
+  createElement: (type, props, ...children) => ({ type, props: props ?? {}, children: children.flat() }),
+  useState: (init) => [typeof init === 'function' ? init() : init, () => {}],
+  useRef: (value) => ({ current: value ?? null }),
+  useMemo: (fn) => fn(),
+  useEffect: (fn) => { fn() },
+  useCallback: (fn) => fn,
+  useSyncExternalStore: (_subscribe, get) => get(),
+}
+globalThis.React = React
+
+new Function('window', 'document', 'React', source)(globalThis.window, globalThis.document, React)
+
+const components = {}
+const ctx = {
+  get: () => undefined,
+  effect: (fn) => (typeof fn === 'function' ? fn() : undefined),
+  locale: { register: () => () => {}, bind: () => (key) => key },
+  slots: {
+    inject: (_key, cb) => { cb() },
+    register: (options, component) => { components[options.id ?? options.name] = component; return () => {} },
+  },
+}
+captured.factory((id) => { if (id === 'react') return React; throw new Error('unexpected require ' + id) }).apply(ctx)
+
+const Toggle = components['dsh-rail-layout']
+assert.equal(typeof Toggle, 'function', '切换按钮必须注册在页脚动作区')
+
+/* 1) 默认 rail：样式里应该有窄轨网格 */
+assert.ok(styleTag !== null, '必须注入了样式表')
+const railCss = styleTag.textContent
+assert.ok(railCss.includes('grid-template-columns: 40px'), '默认应注入窄轨网格')
+console.log('OK   默认：图标栏（注入 40px 网格）')
+
+/* 2) 按钮状态：当前 rail → 点击后应变 full */
+const buttonRail = Toggle()
+assert.equal(buttonRail.props['data-dsh-rail-layout'], 'rail', '按钮应反映当前模式')
+assert.equal(buttonRail.props['aria-label'], '切换到完整侧栏', 'rail 下应提示“切到完整侧栏”')
+buttonRail.props.onClick()
+assert.equal(store.get('dsh-rail:layout'), 'full', '切换后必须写入 localStorage')
+assert.equal(styleTag.textContent, '', '切到 full 后必须清空注入样式，宿主回到原样')
+console.log('OK   切到完整侧栏：样式清空、选择已持久化')
+
+/* 3) 按钮文案跟随模式 */
+const buttonFull = Toggle()
+assert.equal(buttonFull.props['data-dsh-rail-layout'], 'full', '按钮应改为 full')
+assert.equal(buttonFull.props['aria-label'], '切换为图标栏', 'full 下应提示“切回图标栏”')
+buttonFull.props.onClick()
+assert.ok(styleTag.textContent.includes('grid-template-columns: 40px'), '切回 rail 后必须重新注入窄轨网格')
+console.log('OK   切回图标栏：网格重新注入')
+
+console.log('\nlayout toggle checks passed')
