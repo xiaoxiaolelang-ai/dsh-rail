@@ -212,28 +212,31 @@ window.__ModuleLoader__.load({
   background: var(--dsw-alias-border-l2, var(--dsw-alias-label-tertiary));
   opacity: 0.5;
 }
-[data-slot='sidebar.footer.action'] .drl-toggle {
+[data-dsh-rail-layout-toggle] {
   flex: none;
-  width: 24px;
-  height: 24px;
-  margin: 0;
-  padding: 0;
-  border: 0;
+  width: 16px;
+  height: 16px;
+  margin-left: 2px;
   border-radius: var(--dsw-radius-xs, 6px);
-  background: transparent;
-  color: var(--dsw-alias-label-tertiary, #8a8f98);
-  font-size: 13px;
-  line-height: 1;
-  cursor: pointer;
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  font-size: 11px;
+  line-height: 1;
+  color: var(--dsw-alias-label-tertiary, #8a8f98);
+  opacity: .55;
+  cursor: pointer;
+  transition: opacity .12s ease, background-color .12s ease;
 }
-[data-slot='sidebar.footer.action'] .drl-toggle:hover {
-  background: var(--dsw-alias-interactive-bg-hover, rgba(0, 0, 0, 0.06));
+[data-dsh-rail-balance]:hover [data-dsh-rail-layout-toggle],
+[data-dsh-rail-layout-toggle]:focus-visible {
+  opacity: 1;
+}
+[data-dsh-rail-layout-toggle]:hover {
+  background: var(--dsw-alias-interactive-bg-hover, rgba(0, 0, 0, 0.08));
   color: var(--dsw-alias-label-primary, #1a1a1a);
 }
-[data-slot='sidebar.footer.action'] .drl-toggle:focus-visible {
+[data-dsh-rail-layout-toggle]:focus-visible {
   outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, #4d6bfe);
   outline-offset: 1px;
 }
@@ -674,29 +677,12 @@ ${row}.${r.selected} .${r.title} {
       return pad(date.getHours()) + ':' + pad(date.getMinutes())
     }
 
-    /**
-     * 布局切换按钮：图标栏 ⇄ 完整侧栏。
-     * 放在页脚动作区，与余额条并列；点了立刻生效（写 localStorage + 重画样式）。
-     */
-    function LayoutToggle() {
-      const t = LayoutToggle.translate ?? ((key) => key)
-      const mode = React.useSyncExternalStore(subscribeLayout, () => layoutMode, () => layoutMode)
-      const toFull = mode === 'rail'
-      const label = toFull ? t('layout.toFull') : t('layout.toRail')
-      return React.createElement('button', {
-        type: 'button',
-        className: 'drl-toggle',
-        'data-dsh-rail-layout': mode,
-        'aria-label': label,
-        title: label,
-        onClick: () => setLayoutMode(toFull ? 'full' : 'rail'),
-      }, React.createElement('span', { className: 'drl-toggle-icon', 'aria-hidden': 'true' }, toFull ? '≡' : '▤'))
-    }
-
     function BalanceChip() {
       const [snapshot, setSnapshot] = React.useState(null)
       const [pending, setPending] = React.useState(true)
       const [failure, setFailure] = React.useState(null)
+      /* 布局模式：按钮要跟状态一致，所以走订阅；hook 无条件调用。 */
+      const layoutNow = React.useSyncExternalStore(subscribeLayout, () => layoutMode, () => layoutMode)
 
       const load = React.useCallback(async (force) => {
         setPending(true)
@@ -857,6 +843,27 @@ ${row}.${r.selected} .${r.title} {
                   ),
             )
           : null,
+        h('span', {
+          'data-dsh-rail-layout-toggle': layoutNow,
+          role: 'button',
+          tabIndex: 0,
+          'aria-label': layoutNow === 'rail' ? t('layout.toFull') : t('layout.toRail'),
+          title: layoutNow === 'rail' ? t('layout.toFull') : t('layout.toRail'),
+          onClick: (event) => {
+            /* 外面那层是"点一下去充值"，这里必须拦住冒泡。 */
+            if (event !== undefined && typeof event.stopPropagation === 'function') event.stopPropagation()
+            if (event !== undefined && typeof event.preventDefault === 'function') event.preventDefault()
+            setLayoutMode(layoutNow === 'rail' ? 'full' : 'rail')
+          },
+          onKeyDown: (event) => {
+            if (event === undefined || event === null) return
+            const key = String(event.key ?? '')
+            if (key !== 'Enter' && key !== ' ') return
+            if (typeof event.preventDefault === 'function') event.preventDefault()
+            if (typeof event.stopPropagation === 'function') event.stopPropagation()
+            setLayoutMode(layoutNow === 'rail' ? 'full' : 'rail')
+          },
+        }, layoutNow === 'rail' ? '▤' : '≡'),
       )
     }
 
@@ -916,7 +923,6 @@ ${row}.${r.selected} .${r.title} {
           return value === key ? zh[key] ?? key : value
         }
         BalanceChip.translate = t
-        LayoutToggle.translate = t
 
         ctx.effect(() => {
           const tag = document.createElement('style')
@@ -1264,12 +1270,6 @@ ${row}.${r.selected} .${r.title} {
           ctx.slots.register(
             { name: 'sidebar.footer.action', id: 'dsh-rail-balance', order: -10, locale: NS },
             BalanceChip,
-          ),
-        )
-        ctx.slots.inject('sidebar.footer.action', () =>
-          ctx.slots.register(
-            { name: 'sidebar.footer.action', id: 'dsh-rail-layout', order: 0, locale: NS },
-            LayoutToggle,
           ),
         )
       },

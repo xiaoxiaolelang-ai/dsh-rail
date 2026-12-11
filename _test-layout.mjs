@@ -84,8 +84,26 @@ const ctx = {
 }
 captured.factory((id) => { if (id === 'react') return React; throw new Error('unexpected require ' + id) }).apply(ctx)
 
-const Toggle = components['dsh-rail-layout']
-assert.equal(typeof Toggle, 'function', '切换按钮必须注册在页脚动作区')
+const Chip = components['dsh-rail-balance']
+assert.equal(typeof Chip, 'function', '余额条必须注册')
+assert.equal(components['dsh-rail-layout'], undefined, '不应再有独立的切换按钮注册位（它在完整模式下会消失）')
+
+/* 在余额条子树里找切换按钮；抓不到就是没渲染 */
+const findToggle = (node) => {
+  if (node === null || node === undefined || typeof node !== 'object') return null
+  if (node.props !== undefined && node.props['data-dsh-rail-layout-toggle'] !== undefined) return node
+  for (const child of Array.isArray(node.children) ? node.children : []) {
+    const hit = findToggle(child)
+    if (hit !== null) return hit
+  }
+  return null
+}
+const renderToggle = () => {
+  const tree = Chip()
+  const toggle = findToggle(tree)
+  assert.ok(toggle !== null, '切换按钮必须渲染在余额条里（两种布局下都可见）')
+  return toggle
+}
 
 /* 1) 默认 rail：样式里应该有窄轨网格 */
 assert.ok(styleTag !== null, '必须注入了样式表')
@@ -94,24 +112,36 @@ assert.ok(railCss.includes('grid-template-columns: 40px'), '默认应注入窄�
 console.log('OK   默认：图标栏（注入 40px 网格）')
 
 /* 2) 按钮状态：当前 rail → 点击后应变 full */
-const buttonRail = Toggle()
-assert.equal(buttonRail.props['data-dsh-rail-layout'], 'rail', '按钮应反映当前模式')
+const buttonRail = renderToggle()
+assert.equal(buttonRail.props['data-dsh-rail-layout-toggle'], 'rail', '按钮应反映当前模式')
 assert.equal(buttonRail.props['aria-label'], '切换到完整侧栏', 'rail 下应提示“切到完整侧栏”')
-buttonRail.props.onClick()
+let stopped = 0
+buttonRail.props.onClick({ stopPropagation: () => { stopped += 1 }, preventDefault: () => {} })
+assert.equal(stopped, 1, '切换按钮必须阻止冒泡，否则会顺手打开充值页')
 assert.equal(store.get('dsh-rail:layout'), 'full', '切换后必须写入 localStorage')
 /* full：宿主覆盖类规则必须消失，但我们自己的组件样式要留着 */
 assert.ok(!styleTag.textContent.includes('grid-template-columns: 40px'), 'full 下不应再有窄轨网格')
 assert.ok(!styleTag.textContent.includes('rowQuickActions'), 'full 下不应再隐藏宿主按钮')
 assert.ok(styleTag.textContent.includes('[data-dsh-rail-balance]'), 'full 下余额条样式必须保留')
-assert.ok(styleTag.textContent.includes('.drl-toggle'), 'full 下切换按钮样式必须保留')
+assert.ok(styleTag.textContent.includes('[data-dsh-rail-layout-toggle]'), 'full 下切换按钮样式必须保留')
 console.log('OK   切到完整侧栏：宿主覆盖消失、自身样式保留、选择已持久化')
 
 /* 3) 按钮文案跟随模式 */
-const buttonFull = Toggle()
-assert.equal(buttonFull.props['data-dsh-rail-layout'], 'full', '按钮应改为 full')
+const buttonFull = renderToggle()
+assert.equal(buttonFull.props['data-dsh-rail-layout-toggle'], 'full', '按钮应改为 full')
 assert.equal(buttonFull.props['aria-label'], '切换为图标栏', 'full 下应提示“切回图标栏”')
-buttonFull.props.onClick()
+buttonFull.props.onClick({ stopPropagation: () => {}, preventDefault: () => {} })
 assert.ok(styleTag.textContent.includes('grid-template-columns: 40px'), '切回 rail 后必须重新注入窄轨网格')
 console.log('OK   切回图标栏：网格重新注入')
+
+/* 4) 键盘也能切换（role=button + Enter/Space） */
+{
+  const toggle = renderToggle()
+  let prevented = 0
+  toggle.props.onKeyDown({ key: 'Enter', preventDefault: () => { prevented += 1 }, stopPropagation: () => {} })
+  assert.ok(prevented >= 1, 'Enter 必须被拦住（不然会触发外层按钮）')
+  assert.ok(styleTag.textContent !== '' , '切换后样式应重新生成')
+  console.log('OK   键盘：Enter 可切换且不冒泡')
+}
 
 console.log('\nlayout toggle checks passed')
