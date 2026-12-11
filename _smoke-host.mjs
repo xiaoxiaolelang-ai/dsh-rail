@@ -294,6 +294,10 @@ console.log('OK   分钱包累计: 消费', r1.spentToday, '->', r2.spentToday, 
      累计只取 CNY 桶里的 5.00 —— 关键是不能把 USD 的 1.00 加进来。 */
   assert.equal(back.totalSpent, '5.00', '切回 CNY：累计只含 CNY 的 5.00，不含 USD')
   assert.equal(back.spentToday, '0.00', '切回 CNY 会重开当日窗口，不把跨币种差值当消费')
+  /* 另一个易错点：刚切到新币种时，该币种其实只有今天，不该显示“累计”。 */
+  const usdFirst = { total: '2.90', toppedUp: '2.90', granted: '0.00', currency: 'USD' }
+  stamp(usdFirst)
+  assert.equal(usdFirst.totalHasHistory, false, '换到 USD 的当天：USD 桶还没有历史，不应显示 Σ')
   console.log('OK   累计按币种分桶: CNY 5.00 / USD 1.00 / 切回 CNY 只取 5.00')
 }
 

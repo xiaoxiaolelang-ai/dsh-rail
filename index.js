@@ -20,7 +20,7 @@ const REFRESH_PATH = '/api/dsh-rail/balance/refresh'
 const CACHE_MS = 30_000
 const API_KEY_REF = 'DEEPSEEK_API_KEY'
 const API_URL = 'https://api.deepseek.com/user/balance'
-const VERSION = '0.5.1'
+const VERSION = '0.5.2'
 
 export const inject = ['connection']
 
@@ -288,8 +288,12 @@ function stampDaySpend(value) {
   value.currency = dayState.currency
   value.grantedSpentToday = dayState.grantedSpent.toFixed(2)
   value.drift = dayState.drift.toFixed(2)
-  /* 只有经历过至少一个完整日期，累计才与"今日"不同；否则客户端不必显示 Σ。 */
-  value.totalHasHistory = dayState.since !== '' && dayState.since !== dayState.key
+  /* 只有经历过至少一个完整日期，累计才与"今日"不同；否则客户端不必显示 Σ。
+     注意要用**当前币种那一桶**的起始日：币种切换后 legacy since 还是旧币种的。 */
+  const bucketSince = dayState.sinceOf[bucketCurrency] ?? dayState.since
+  value.totalHasHistory = bucketSince !== '' && bucketSince !== dayState.key
+  /* 顺手让 legacy 字段跟着当前币种走，避免写盘后新旧口径不一致。 */
+  dayState.since = bucketSince
 }
 /** 缓存与并发去重都挂在模块作用域：一个 profile 只有一份插件实例。 */
 /** 宿主账号状态里的充值地址（DeepSeek 平台），拿到一次就记住。 */

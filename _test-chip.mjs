@@ -198,4 +198,28 @@ console.log('OK  无地址：标题退回"点击立即刷新"')
   console.log('OK  币种阈值: CNY 50/10 · USD 7/1.5')
 }
 
+// 9) 未登录/失败态也必须能切换布局（否则没登录就回不去图标栏）
+{
+  const states = [
+    { state: 'signed-out', currency: 'CNY' },
+    { state: 'error', message: 'boom', currency: 'CNY' },
+    { state: 'ready', total: '3.00', toppedUp: '3.00', granted: '0.00', currency: 'CNY', at: Date.now() },
+  ]
+  for (const state of states) {
+    const tree = render(new Map([[0, state]]))
+    const found = (() => {
+      const stack = [tree]
+      while (stack.length > 0) {
+        const node = stack.pop()
+        if (node === null || node === undefined || typeof node !== 'object') continue
+        if (node.props !== undefined && node.props['data-dsh-rail-layout-toggle'] !== undefined) return node
+        for (const child of Array.isArray(node.children) ? node.children : []) stack.push(child)
+      }
+      return null
+    })()
+    assert.ok(found !== null, '未登录也要有切换按钮：' + state.state)
+  }
+  console.log('OK   未登录/失败/正常三态都有切换按钮')
+}
+
 console.log('\nchip checks passed')
