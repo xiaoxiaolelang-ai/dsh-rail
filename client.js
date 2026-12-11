@@ -53,6 +53,12 @@ window.__ModuleLoader__.load({
     const ROWS_SHEET = '@deepseek-ai/dsh-client-ui-workspace/Rows.module.css'
 
     /** 从注入的 CSS Module 里取 `<hash>_<local>` 形式的真实类名。 */
+    /** 单个类名的"可选"解析：拿不到就返回 null，绝不让整张表失效。 */
+    function resolveOptional(sheet, key) {
+      const names = resolveNames(sheet, [key])
+      return names === null ? null : names[key]
+    }
+
     function resolveNames(sheet, keys) {
       if (typeof document === 'undefined') return null
       const tag = document.querySelector('style[data-plugin-css="' + sheet + '"]')
@@ -209,6 +215,25 @@ window.__ModuleLoader__.load({
      * 网格必须挂在 scrollArea 上；挂在 root 上会被 flex 布局直接忽略——
      * 表现就是图标竖着铺满一列、工作区掉到下面。
      */
+    /**
+     * 窄栏（收起）时，行首那两个东西会盖住会话/工作区图标：
+     *   - rowQuickActions：宿主把"取消固定"等快捷操作按 order:-1 排在行首
+     *   - pinIndicator：固定标记
+     * 40px 宽的窄栏里它们和图标抢同一块地方，点击落在按钮上而不是行本身。
+     * 收起时隐藏它们；把侧栏展开后照常可用。
+     */
+    function railOverlapCss(n, rowActions, pinIndicator) {
+      const scope = '.' + n.root + '.' + n.collapsed + ' .' + n.panelList
+      const rules = []
+      if (rowActions !== null) {
+        rules.push(scope + ' .' + rowActions + ' { display: none !important; }')
+      }
+      if (pinIndicator !== null) {
+        rules.push(scope + ' .' + pinIndicator + ' { display: none !important; }')
+      }
+      return rules.length === 0 ? '' : '/* 窄栏：别让行内按钮盖住图标 */\n' + rules.join('\n')
+    }
+
     function railCss(n, active, extra) {
       const solid = (key) => '.' + n[key]
       const entry = extra != null && extra.entry != null ? '.' + extra.entry : null
@@ -829,6 +854,9 @@ ${row}.${r.selected} .${r.title} {
             // 拖拽指示器的类名是"可选"的：有就加 :not 守卫，没有就不加守卫。
             const browserDrop = resolveNames(BROWSER_SHEET, ['workspaceDropBefore', 'workspaceDropAfter'])
             const rowsDrop = resolveNames(ROWS_SHEET, ['dropBefore', 'dropAfter'])
+            /* 窄栏里会盖住图标的两类元素：解析不到就跳过（旧宿主没有这些类名）。 */
+            const rowsQuick = resolveOptional(ROWS_SHEET, 'rowQuickActions')
+            const rowsPin = resolveOptional(ROWS_SHEET, 'pinIndicator')
             const parts = [BASE_CSS]
             if (browser !== null) parts.push(insetCss(browser.root))
             if (rows !== null) parts.push(hierarchyCss(rows))
@@ -854,6 +882,8 @@ ${row}.${r.selected} .${r.title} {
               resolved.root = sidebar.root
               resolved.panelList = sidebar.panelList
               resolved.panelRow = sidebar.panelRow
+              const overlap = railOverlapCss(sidebar, rowsQuick, rowsPin)
+              if (overlap !== '') parts.push(overlap)
             }
             if (rowsStruct !== null) {
               resolved.projectRow = rowsStruct.projectRow

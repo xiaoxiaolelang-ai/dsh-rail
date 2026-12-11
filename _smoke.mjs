@@ -17,7 +17,7 @@ const HASHLESS = {
   ].map((key) => `.wtg9ga_${key}{}`).join(''),
   '@deepseek-ai/dsh-client-ui-workspace/WorkspaceBrowser.module.css': '.GAkraW_root{}.GAkraW_groupSection{}.GAkraW_flatList{}.GAkraW_workspaceDropBefore{}.GAkraW_workspaceDropAfter{}',
   '@deepseek-ai/dsh-client-ui-workspace/Rows.module.css':
-    '.wnFoaW_sessionRow{}.wnFoaW_title{}.wnFoaW_selected{}.wnFoaW_projectRow{}.wnFoaW_slot{}.wnFoaW_dropBefore{}.wnFoaW_dropAfter{}',
+    '.wnFoaW_sessionRow{}.wnFoaW_title{}.wnFoaW_selected{}.wnFoaW_projectRow{}.wnFoaW_slot{}.wnFoaW_dropBefore{}.wnFoaW_dropAfter{}.wnFoaW_rowQuickActions{}.wnFoaW_pinIndicator{}',
 }
 
 let captured = null
@@ -120,6 +120,9 @@ const checks = [
   ['dsw-focus-ring-color', 'focus accent bar'],
   ['[data-dsh-rail-balance]', 'balance chip'],
   ['flex: 0 0 100%', 'chip takes a full row'],
+  /* 窄栏里行内按钮会盖住图标：必须隐藏，且只在 collapsed 下隐藏 */
+  ['.wtg9ga_root.wtg9ga_collapsed .wtg9ga_panelList .wnFoaW_rowQuickActions { display: none !important; }', '窄栏隐藏行内快捷操作（取消固定等）'],
+  ['.wtg9ga_root.wtg9ga_collapsed .wtg9ga_panelList .wnFoaW_pinIndicator { display: none !important; }', '窄栏隐藏固定标记'],
 ]
 for (const [needle, label] of checks) {
   console.log((css.includes(needle) ? 'OK   ' : 'FAIL ') + label)
@@ -128,6 +131,7 @@ for (const bad of ['undefined', 'null}', 'NaN']) {
   if (css.includes(bad)) console.log('FAIL  output contains ' + bad)
 }
 console.log((css.includes('.GAkraW_flatList} > * + *') ? 'FAIL ' : 'OK   ') + 'flat view keeps native spacing')
+console.log((/\.wnFoaW_rowQuickActions \{ display: none/.test(css) && !css.includes('.wtg9ga_collapsed .wtg9ga_panelList .wnFoaW_rowQuickActions') ? 'FAIL ' : 'OK   ') + '隐藏规则必须挂在 collapsed 之下（展开侧栏后按钮要还在）')
 console.log((css.includes('--dsh-rail-head') ? 'FAIL ' : 'OK   ') + 'no leftover head variable in css')
 console.log((/top:\s*calc\(var\(--dsh-rail-guide-top/.test(css) ? 'FAIL ' : 'OK   ') + 'guide top has no css arithmetic')
 console.log((css.includes('--dsh-rail-guide-top,') ? 'FAIL ' : 'OK   ') + 'guide top has no literal fallback')
