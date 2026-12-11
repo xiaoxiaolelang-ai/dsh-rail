@@ -137,7 +137,7 @@ for (const bad of ['undefined', 'null}', 'NaN']) {
   if (css.includes(bad)) console.log('FAIL  output contains ' + bad)
 }
 console.log((css.includes('.GAkraW_flatList} > * + *') ? 'FAIL ' : 'OK   ') + 'flat view keeps native spacing')
-console.log((css.includes('.wtg9ga_root.wtg9ga_collapsed .wnFoaW_rowQuickActions') ? 'FAIL ' : 'OK   ') + '隐藏规则不能绑在 collapsed 上（窄轨在展开状态也要生效）')
+console.log((css.includes(normalize('.wtg9ga_root.wtg9ga_collapsed .wnFoaW_rowQuickActions')) ? 'FAIL ' : 'OK   ') + '隐藏规则不能绑在 collapsed 上（窄轨在展开状态也要生效）')
 console.log((css.includes('--dsh-rail-head') ? 'FAIL ' : 'OK   ') + 'no leftover head variable in css')
 console.log((/top:\s*calc\(var\(--dsh-rail-guide-top/.test(css) ? 'FAIL ' : 'OK   ') + 'guide top has no css arithmetic')
 console.log((css.includes('--dsh-rail-guide-top,') ? 'FAIL ' : 'OK   ') + 'guide top has no literal fallback')
