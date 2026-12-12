@@ -92,21 +92,88 @@ window.__ModuleLoader__.load({
     }
 
     /**
+     * 0.3.0 起宿主不再注入 style[data-plugin-css="…"]，改由运行时合成样式，
+     * 所以「读样式表文本」这条路在新版本上什么都读不到（静默失效）。
+     * 这里保留旧路径兼容 0.2.x，并新增一条**从真实 DOM 的类名反推前缀**的路：
+     * 页面上的 `<prefix>_panelList` 之类的 token 就是宿主类名本身。
+     */
+    const SHEET_ANCHORS = {
+      [SIDEBAR_SHEET]: ['panelList', 'panelRow'],
+      [BROWSER_SHEET]: ['groupSection', 'flatList'],
+      [ROWS_SHEET]: ['sessionRow', 'title', 'selected'],
+    }
+
+    let domClasses = null
+
+    /** 扫一遍 DOM，收集 prefix → 该前缀下出现过的所有后缀。结果缓存到下次 paint。 */
+    function discoverDomClasses() {
+      if (domClasses !== null) return domClasses
+      const map = new Map()
+      try {
+        if (typeof document === 'undefined' || typeof document.querySelectorAll !== 'function') {
+          domClasses = map
+          return map
+        }
+        for (const element of document.querySelectorAll('[class]')) {
+          const tokens = element.classList !== undefined && element.classList !== null
+            ? Array.from(element.classList)
+            : String(element.className ?? '').split(/\s+/)
+          for (const token of tokens) {
+            const match = /^([A-Za-z0-9_-]+)_([A-Za-z][A-Za-z0-9_-]*)$/.exec(token)
+            if (match === null) continue
+            let suffixes = map.get(match[1])
+            if (suffixes === undefined) {
+              suffixes = new Set()
+              map.set(match[1], suffixes)
+            }
+            suffixes.add(match[2])
+          }
+        }
+      } catch {}
+      domClasses = map
+      return map
+    }
+
+    function resolveFromDom(sheet, keys) {
+      const anchors = SHEET_ANCHORS[sheet]
+      if (anchors === undefined) return {}
+      for (const [prefix, suffixes] of discoverDomClasses()) {
+        if (!anchors.every((anchor) => suffixes.has(anchor))) continue
+        const names = {}
+        for (const key of keys) {
+          if (suffixes.has(key)) names[key] = prefix + '_' + key
+        }
+        return names
+      }
+      return {}
+    }
+
+    /**
      * 逐键解析宿主类名。
      * **缺哪个就少哪个**——以前只要有一个键没命中就整组返回 null，宿主改一个类名
      * 就会让整段窄轨样式消失，而且没有任何报错。需要"必须都齐"的调用方用 requireKeys。
      */
     function resolveNames(sheet, keys) {
       if (typeof document === 'undefined') return {}
-      const tag = document.querySelector('style[data-plugin-css="' + sheet + '"]')
-      if (tag === null) return {}
-      const text = tag.textContent || ''
       const names = {}
-      for (const key of keys) {
-        const match = text.match(new RegExp('\\.([A-Za-z0-9_-]+_' + key + ')(?![A-Za-z0-9_-])'))
-        if (match !== null) names[key] = match[1]
+      try {
+        const tag = typeof document.querySelector === 'function'
+          ? document.querySelector('style[data-plugin-css="' + sheet + '"]')
+          : null
+        if (tag !== null && tag !== undefined) {
+          const text = tag.textContent || ''
+          for (const key of keys) {
+            const match = text.match(new RegExp('\\.([A-Za-z0-9_-]+_' + key + ')(?![A-Za-z0-9_-])'))
+            if (match !== null) names[key] = match[1]
+          }
+        }
+      } catch {}
+      if (Object.keys(names).length > 0) return names
+      try {
+        return resolveFromDom(sheet, keys)
+      } catch {
+        return {}
       }
-      return names
     }
 
     /** 要求这些键都在；缺一个就返回 null（调用方据此跳过整组规则）。 */
@@ -708,7 +775,9 @@ ${row}.${r.selected} .${r.title} {
       const load = React.useCallback(async (force) => {
         setPending(true)
         try {
-          const response = await fetch(force ? REFRESH_URL : BALANCE_URL, {
+          const request = typeof window !== 'undefined' && typeof window.fetch === 'function' ? window.fetch : null
+      if (request === null) throw new Error('fetch is unavailable in this client sandbox')
+      const response = await request(force ? REFRESH_URL : BALANCE_URL, {
             method: force ? 'POST' : 'GET',
             credentials: 'same-origin',
             headers: { accept: 'application/json' },
@@ -956,6 +1025,7 @@ ${row}.${r.selected} .${r.title} {
 
           const paint = () => {
             if (disposed) return true
+            domClasses = null
             /* 完整侧栏：宿主覆盖类规则全部去掉，但**保留我们自己组件的样式**
                （余额条与切换按钮）。之前直接清空会把它们一起弄丢。 */
             if (layoutMode === 'full') {
