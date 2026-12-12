@@ -133,6 +133,9 @@ const checks = [
   ['.wtg9ga_root .wnFoaW_pinnedAction { display: none !important; }', '窄轨隐藏取消固定按钮'],
   ['.wtg9ga_root .wnFoaW_pinIndicator { display: none !important; }', '窄轨隐藏固定标记'],
   ['.wtg9ga_panelRow button { display: none !important; }', '窄轨隐藏面板行里的嵌套按钮'],
+  ['.wtg9ga_panelRow {', '窄轨面板行规则存在'],
+  ['margin-inline: 0 !important;', '窄轨行内横向归零（防图标被裁切）'],
+  ['justify-content: center !important;', '窄轨行内容居中'],
 ]
 for (const [needle, label] of checks) {
   console.log((css.includes(normalize(needle)) ? 'OK   ' : 'FAIL ') + label)

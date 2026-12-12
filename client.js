@@ -460,6 +460,22 @@ ${box} > ${solid('panelList')} {
   overflow-y: auto;
   scrollbar-width: none;
 }
+/* 图标被裁切：宿主的行可能带负 margin / 边框做 hover 底色，
+   在 40px 宽的列里会切掉图标左缘。统一归零并居中。 */
+${solid('panelList')} > * {
+  margin-inline: 0 !important;
+  min-width: 0;
+}
+${solid('panelRow')} {
+  margin-inline: 0 !important;
+  padding-inline: 0 !important;
+  border-inline-width: 0 !important;
+  justify-content: center !important;
+  box-sizing: border-box;
+}
+${solid('panelRow')} > * {
+  margin-inline: 0 !important;
+}
 ${solid('panelList')}::-webkit-scrollbar {
   display: none;
 }
