@@ -413,13 +413,16 @@ window.__ModuleLoader__.load({
       const scrollArea = extra != null && extra.scrollArea != null ? '.' + extra.scrollArea : null
       /* 网格容器：rc.2 用 scrollArea，旧宿主用 root。 */
       const box = scrollArea ?? solid('root')
-      const rows = scrollArea === null ? 'auto auto minmax(0, 1fr) auto' : 'minmax(0, 1fr)'
+      /* 关键：宿主自己在 scrollArea 上定义了 4 行网格（8px / max-content / 2px / max-content），
+         子元素用 grid-area: 2/2 之类定位。只改列、**不要动行**——一旦把行换成
+         单行 minmax(0,1fr)，那些 2/2 的子元素就会掉进隐式行，整个工作区被推到下方，
+         上方留一片空白。 */
+      const rowsRule = scrollArea === null ? '  grid-template-rows: auto auto minmax(0, 1fr) auto !important;\n' : ''
       return `
 ${box} {
   display: grid !important;
   grid-template-columns: 40px minmax(0, 1fr) !important;
-  grid-template-rows: ${rows} !important;
-  column-gap: 4px;
+${rowsRule}  column-gap: 4px;
   align-content: start;
 }
 ` + (scrollArea === null ? `
@@ -532,13 +535,18 @@ ${solid('footerActions')} [data-slot='sidebar.footer.action'] {
 }
 ` + (entry === null ? '' : `
 /* 0.2.2-rc.2 起面板多了一层 ${entry} 包裹行：窄栏里必须把这层也压成 40px 并居中，
-   否则图标会被 flex 或 "宽行" 状态推偏。 */
+   否则图标会被 flex 或 "宽行" 状态推偏。
+   注意宿主给这层留了 3px 的透明 border-inline（hover 底色用），
+   不归零的话行起点会右移 3px、行宽又多出 3px，40px 列里就会挤出边界。 */
 ${entry} {
   position: relative;
   width: 40px !important;
   display: flex !important;
   justify-content: center !important;
   min-width: 0;
+  padding-inline: 0 !important;
+  border-inline-width: 0 !important;
+  box-sizing: border-box !important;
 }
 `) + (wide === null ? '' : `
 /* 宿主在「宽行」状态下给行留了 38px 的右侧内边距（给取消固定按钮）；

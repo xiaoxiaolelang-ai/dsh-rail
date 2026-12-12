@@ -25,7 +25,7 @@ const REPORT_PATH = '/api/dsh-rail/report'
 const CACHE_MS = 30_000
 const API_KEY_REF = 'DEEPSEEK_API_KEY'
 const API_URL = 'https://api.deepseek.com/user/balance'
-const VERSION = '0.6.8'
+const VERSION = '0.6.9'
 
 export const inject = ['connection']
 
