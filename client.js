@@ -1062,6 +1062,15 @@ ${row}.${r.selected} .${r.title} {
           let disposed = false
           let observer = null
           let timer = 0
+          /**
+           * 重入闸门。
+           *
+           * 我们自己会往 head 里的 <style> 写 textContent——如果观察器盯的是 head，
+           * 这次写入又会触发观察器回调，于是 paint → 写入 → 回调 → paint……
+           * 无限微任务循环，渲染线程直接卡死，表现就是「DSH 起不来」。
+           * 写入期间一律忽略观察器回调。
+           */
+          let painting = false
 
           const paintOnce = () => {
             if (disposed) return true
@@ -1156,72 +1165,31 @@ ${row}.${r.selected} .${r.title} {
              apply 抛错会让客户端半边同步失败，最坏情况下整个壳起不来。
              之前 body 可能还不存在（插件在 <head> 阶段求值），observe(null) 就会抛。 */
           const paint = () => {
+            painting = true
             try {
               return paintOnce()
             } catch {
               return false
+            } finally {
+              painting = false
             }
           }
 
-          if (!paint()) {
-            observer = new MutationObserver(() => {
-              if (paint() && observer !== null) {
-                observer.disconnect()
-                observer = null
-              }
-            })
-            try {
-              observer.observe(document.head, { childList: true, subtree: true })
-            } catch {
-              observer = null
+          /* 先画一次（这是主路径）。 */
+          paint()
+
+          /* 首屏可能还没挂载列表（新窗口、插件在 <head> 阶段求值）。
+             不用 MutationObserver 去盯宿主 DOM：它在启动阶段会和自己写入样式
+             的时机纠缠，我们宁可换成最多三次的定时补画，行为完全可预测。 */
+          if (!rowsResolved) {
+            const retryAt = [800, 2500, 6000]
+            for (const delay of retryAt) {
+              window.setTimeout(() => {
+                if (disposed) return
+                if (rowsResolved) return
+                paint()
+              }, delay)
             }
-            timer = window.setTimeout(() => {
-              if (observer !== null) {
-                observer.disconnect()
-                observer = null
-              }
-            }, 15_000)
-          } else if (!rowsResolved) {
-            /* 侧栏类名拿到了，但列表行还没挂载（新窗口、或工作区还没渲染）。
-               这时不许崩，也不许停在半成品：等行出现再画一次。
-               观察目标要挑存在的那个：插件可能在 <body> 还不存在的阶段求值。 */
-            const target = typeof document !== 'undefined'
-              ? (document.body ?? document.documentElement ?? null)
-              : null
-            if (target !== null && target !== undefined) {
-              /* 必须限流：启动阶段 DOM 会疯狂变动，而每次 paint 都要全量扫一遍
-                 `[class]`——不限流会把渲染线程拖死，表现就是"DSH 起不来"。 */
-              let lastPaintAt = 0
-              let attempts = 0
-              observer = new MutationObserver(() => {
-                if (disposed || observer === null) return
-                if (attempts >= 40) {
-                  observer.disconnect()
-                  observer = null
-                  return
-                }
-                const now = Date.now()
-                if (now - lastPaintAt < 300) return
-                lastPaintAt = now
-                attempts += 1
-                if (!paint()) return
-                if (rowsResolved && observer !== null) {
-                  observer.disconnect()
-                  observer = null
-                }
-              })
-              try {
-                observer.observe(target, { childList: true, subtree: true })
-              } catch {
-                observer = null
-              }
-            }
-            timer = window.setTimeout(() => {
-              if (observer !== null) {
-                observer.disconnect()
-                observer = null
-              }
-            }, 15_000)
           }
 
           const stopLayout = subscribeLayout(() => { paint() })
