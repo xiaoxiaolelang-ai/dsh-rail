@@ -105,6 +105,9 @@ window.__ModuleLoader__.load({
 
     let domClasses = null
 
+    /** 上一轮 paint 是否已经解析出会话行的类名（没解析出来时要等 DOM 就绪再画一次）。 */
+    let rowsResolved = false
+
     /** 扫一遍 DOM，收集 prefix → 该前缀下出现过的所有后缀。结果缓存到下次 paint。 */
     function discoverDomClasses() {
       if (domClasses !== null) return domClasses
@@ -1140,11 +1143,12 @@ ${row}.${r.selected} .${r.title} {
             if (rowsStruct !== null) {
               resolved.projectRow = rowsStruct.projectRow
             }
-            resolved.sessionRow = rows.sessionRow
+            resolved.sessionRow = rows === null ? null : rows.sessionRow
             if (browserStruct !== null) {
               resolved.groupSection = browserStruct.groupSection
             }
             tag.textContent = parts.join('\n')
+            rowsResolved = rows !== null
             return sidebar !== null && browser !== null && rows !== null
           }
 
@@ -1156,6 +1160,24 @@ ${row}.${r.selected} .${r.title} {
               }
             })
             observer.observe(document.head, { childList: true, subtree: true })
+            timer = window.setTimeout(() => {
+              if (observer !== null) {
+                observer.disconnect()
+                observer = null
+              }
+            }, 15_000)
+          } else if (!rowsResolved) {
+            /* 侧栏类名拿到了，但列表行还没挂载（新窗口、或工作区还没渲染）。
+               这时不许崩，也不许停在半成品：盯着 body，等行出现再画一次。 */
+            observer = new MutationObserver(() => {
+              if (disposed) return
+              if (!paint()) return
+              if (rowsResolved && observer !== null) {
+                observer.disconnect()
+                observer = null
+              }
+            })
+            observer.observe(document.body, { childList: true, subtree: true })
             timer = window.setTimeout(() => {
               if (observer !== null) {
                 observer.disconnect()
