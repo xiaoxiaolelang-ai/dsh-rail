@@ -193,9 +193,6 @@ window.__ModuleLoader__.load({
   box-sizing: border-box;
   /* 列表 slot 的条目直接就是底部动作条（flex）的子项：占满一整行并排到最前，
      于是余额条落在“设置 / 账户”那一栏的正上方。 */
-  flex: 0 0 100%;
-  order: -1;
-  width: 100%;
   height: 28px;
   margin: 2px 0 4px;
   padding: 0 10px;
@@ -370,6 +367,15 @@ window.__ModuleLoader__.load({
      * 这条规则**只在窄轨模式下注入**（full 模式整段都不注入），所以不需要
      * 再判断宿主是否 collapsed——两种侧栏宽度下窄轨都在，按钮都得让开。
      */
+    /** 窄轨页脚：余额条独占一行。只有窄轨才需要，完整模式交还宿主布局。 */
+    function railChipCss() {
+      return `[data-dsh-rail-balance] {
+  flex: 0 0 100%;
+  order: -1;
+  width: 100%;
+}`
+    }
+
     function railOverlapCss(n, extras) {
       const rules = []
       const scope = '.' + n.root
@@ -1005,6 +1011,20 @@ ${row}.${r.selected} .${r.title} {
       inject: ['slots', 'locale'],
       apply(ctx) {
         ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'dsh-rail: dictionaries')
+        /* 逃生口：布局切换按钮万一被宿主页脚布局藏起来，这个组合始终可用。 */
+        ctx.effect(() => {
+          if (typeof document === 'undefined' || typeof document.addEventListener !== 'function') return undefined
+          const onKey = (event) => {
+            if (event === null || event === undefined) return
+            if (event.altKey !== true || event.shiftKey !== true) return
+            const key = String(event.key ?? '').toLowerCase()
+            if (key !== 'l') return
+            if (typeof event.preventDefault === 'function') event.preventDefault()
+            setLayoutMode(layoutMode === 'rail' ? 'full' : 'rail')
+          }
+          document.addEventListener('keydown', onKey, true)
+          return () => document.removeEventListener('keydown', onKey, true)
+        }, 'dsh-rail: layout hotkey')
 
         const bound = ctx.locale.bind(NS)
         /** 字典还没生效时 bind 会把 key 原样返回，这里兜到中文，避免界面露出 key。 */
@@ -1091,6 +1111,7 @@ ${row}.${r.selected} .${r.title} {
               } catch {
                 panelRowIsButton = false
               }
+              parts.push(railChipCss())
               const overlap = railOverlapCss(sidebar, {
                 rowQuickActions: rowsQuick,
                 pinnedAction: rowsPinnedAction,

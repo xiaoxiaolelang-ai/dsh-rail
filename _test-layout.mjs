@@ -28,6 +28,7 @@ const store = new Map()
 let styleTag = null
 let captured = null
 
+const documentKeyListeners = []
 globalThis.window = {
   __ModuleLoader__: { load: (entry) => { captured = entry } },
   setInterval: () => 0,
@@ -54,8 +55,12 @@ globalThis.document = {
     if (selector.startsWith('style[data-dsh-rail')) return styleTag
     return null
   },
-  addEventListener: () => {},
-  removeEventListener: () => {},
+  addEventListener: (type, fn) => { if (type === 'keydown') documentKeyListeners.push(fn) },
+  removeEventListener: (type, fn) => {
+    if (type !== 'keydown') return
+    const index = documentKeyListeners.indexOf(fn)
+    if (index >= 0) documentKeyListeners.splice(index, 1)
+  },
   hidden: false,
 }
 
@@ -124,6 +129,7 @@ assert.ok(!styleTag.textContent.includes('grid-template-columns: 40px'), 'full �
 assert.ok(!styleTag.textContent.includes('rowQuickActions'), 'full 下不应再隐藏宿主按钮')
 assert.ok(styleTag.textContent.includes('[data-dsh-rail-balance]'), 'full 下余额条样式必须保留')
 assert.ok(styleTag.textContent.includes('[data-dsh-rail-layout-toggle]'), 'full 下切换按钮样式必须保留')
+assert.ok(!/\[data-dsh-rail-balance\][^}]*flex: 0 0 100%/.test(styleTag.textContent), 'full 下余额条不能再独占整行（会把切换按钮挤出可视区）')
 console.log('OK   切到完整侧栏：宿主覆盖消失、自身样式保留、选择已持久化')
 
 /* 3) 按钮文案跟随模式 */
@@ -142,6 +148,20 @@ console.log('OK   切回图标栏：网格重新注入')
   assert.ok(prevented >= 1, 'Enter 必须被拦住（不然会触发外层按钮）')
   assert.ok(styleTag.textContent !== '' , '切换后样式应重新生成')
   console.log('OK   键盘：Enter 可切换且不冒泡')
+}
+
+/* 5) 逃生口：Alt+Shift+L（按钮被布局藏起来时也能切回去） */
+{
+  const before = styleTag.textContent.includes('grid-template-columns: 40px')
+  assert.ok(documentKeyListeners.length > 0, '必须注册了 Alt+Shift+L 的文档级监听')
+  let prevented = 0
+  for (const fn of documentKeyListeners) {
+    fn({ key: 'L', altKey: true, shiftKey: true, preventDefault: () => { prevented += 1 } })
+  }
+  assert.ok(prevented >= 1, '快捷键必须拦截默认行为')
+  const after = styleTag.textContent.includes('grid-template-columns: 40px')
+  assert.notEqual(before, after, 'Alt+Shift+L 必须真的切换布局')
+  console.log('OK   Alt+Shift+L：两种模式可互相切回')
 }
 
 console.log('\nlayout toggle checks passed')
