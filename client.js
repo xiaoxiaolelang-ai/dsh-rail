@@ -21,8 +21,6 @@ window.__ModuleLoader__.load({
     const NS = 'dsh-rail'
     const BALANCE_URL = '/api/dsh-rail/balance'
     const REFRESH_URL = '/api/dsh-rail/balance/refresh'
-    /* 把自己的几何量一次发回宿主：布局问题看不到界面时，这是唯一可靠的证据。 */
-    const REPORT_URL = '/api/dsh-rail/report'
     /** 余额变化慢，60 秒一轮足够；窗口重新获得焦点时也会补一次。 */
     const POLL_MS = 60_000
     /**
@@ -83,7 +81,6 @@ window.__ModuleLoader__.load({
       try {
         window.localStorage.setItem(LAYOUT_KEY, value)
       } catch {}
-      reportsLeft = 2
       for (const listener of layoutListeners) listener()
     }
 
@@ -192,10 +189,20 @@ window.__ModuleLoader__.load({
 
     /** 余额条自身的样式：只依赖主题令牌，不依赖任何原生类名。 */
     const BASE_CSS = `
+/* 页脚布局：两种模式共用同一套，避免切换时余额条宽度/位置跳动。
+   这里不用宿主类名，只用稳定属性选择器。
+   余额条独占整行并拉满宽度——切换按钮现在就在余额条内部，
+   所以不会再出现"占满整行把按钮挤出可视区"的问题。 */
+[data-slot='sidebar.footer.action'] {
+  display: contents !important;
+}
 [data-dsh-rail-balance] {
   display: flex;
   align-items: center;
   gap: 6px;
+  flex: 0 0 100%;
+  order: -1;
+  width: 100%;
   box-sizing: border-box;
   /* 列表 slot 的条目直接就是底部动作条（flex）的子项：占满一整行并排到最前，
      于是余额条落在“设置 / 账户”那一栏的正上方。 */
@@ -212,9 +219,18 @@ window.__ModuleLoader__.load({
   text-align: left;
   cursor: pointer;
   font-variant-numeric: tabular-nums;
-  flex-wrap: wrap;
-  row-gap: 2px;
+  /* 不允许换行：侧栏拉到最窄时，切换按钮曾被挤到第二行。
+     一行放不下就让中间的文字截断，而不是把按钮挤下去。 */
+  flex-wrap: nowrap;
+  overflow: hidden;
+  container-type: inline-size;
   transition: background-color 0.12s ease;
+}
+/* 很窄的时候先舍弃"累计"，保住余额与今日——按钮永远留在同一行。 */
+@container (max-width: 210px) {
+  [data-dsh-rail-balance-metric]:nth-child(2) {
+    display: none;
+  }
 }
 @media (hover: hover) {
   [data-dsh-rail-balance]:hover {
@@ -257,6 +273,12 @@ window.__ModuleLoader__.load({
   opacity: 0.75;
 }
 [data-dsh-rail-balance-amount] {
+  /* 可以收缩并省略：必须让出空间给右侧的切换按钮，否则按钮会被 overflow 裁掉。 */
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-size: 13px;
   font-weight: 500;
   letter-spacing: 0.01em;
@@ -312,17 +334,22 @@ window.__ModuleLoader__.load({
   outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, #4d6bfe);
   outline-offset: 1px;
 }
-[data-dsh-rail-balance-metrics] {
-  flex: 0 1 auto;
-  min-width: 0;
-  display: inline-flex;
-  align-items: baseline;
-  gap: 10px;
-  margin-left: auto;
-}
-[data-dsh-rail-balance-metric] {
-  display: inline-flex;
-  align-items: baseline;
+  [data-dsh-rail-balance-metrics] {
+    flex: 0 1 auto;
+    min-width: 0;
+    display: inline-flex;
+    align-items: baseline;
+    gap: 10px;
+    margin-left: auto;
+    /* 侧栏很窄时允许整体收缩，而不是把切换按钮挤到下一行 */
+    overflow: hidden;
+  }
+  [data-dsh-rail-balance-metric] {
+    display: inline-flex;
+    align-items: baseline;
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
   gap: 3px;
   min-width: 0;
   white-space: nowrap;
@@ -373,15 +400,6 @@ window.__ModuleLoader__.load({
      * 这条规则**只在窄轨模式下注入**（full 模式整段都不注入），所以不需要
      * 再判断宿主是否 collapsed——两种侧栏宽度下窄轨都在，按钮都得让开。
      */
-    /** 窄轨页脚：余额条独占一行。只有窄轨才需要，完整模式交还宿主布局。 */
-    function railChipCss() {
-      return `[data-dsh-rail-balance] {
-  flex: 0 0 100%;
-  order: -1;
-  width: 100%;
-}`
-    }
-
     function railOverlapCss(n, extras) {
       const rules = []
       const scope = '.' + n.root
@@ -396,6 +414,14 @@ window.__ModuleLoader__.load({
       }
       if (extras.pinIndicator !== null) {
         push(scope + ' .' + extras.pinIndicator, '窄轨：固定标记同样占行首')
+      }
+      /* 取消固定：绝对定位在行内 right:0、宽 28px，正好盖住居中的 16px 图标。 */
+      if (extras.panelUnpin !== null && extras.panelUnpin !== undefined) {
+        push(scope + ' .' + extras.panelUnpin, '窄轨：取消固定按钮会盖住图标')
+      }
+      /* 行尾区域：min-width 31px，在 40px 列里会把 16px 图标挤到列外，左缘被裁。 */
+      if (extras.panelTrailing !== null && extras.panelTrailing !== undefined) {
+        push(scope + ' .' + extras.panelTrailing, '窄轨：行尾区域会挤走图标')
       }
       /* 兜底：面板行里任何嵌套按钮（行本身除外）在 40px 宽的一列里都只会挡路。
          **必须先确认 .panelRow 本身就是 <button>**：如果它是包裹层，这条规则会把
@@ -455,15 +481,18 @@ ${solid('root')}${solid('collapsed')} ${box} {
 }
 `) + `
 ${box} > ${solid('panelList')} {
-  /* 宿主用 grid-area: 2/2 指定位置，必须用 !important 才能盖过它。 */
+  /* 宿主用 grid-area: 2/2 指定位置；用 !important 覆盖它的行/列。
+     注意：这里不能再写 grid-area 简写——简写会把下面两行又覆盖掉，
+     而且之前写错的 auto / 1 / 1 / -1 让列表只占 4px 高，
+     行内容全被 overflow 裁掉，表现就是"图标一个都不显示"。 */
   grid-column: 1 !important;
   grid-row: 1 / -1 !important;
-  grid-area: auto / 1 / 1 / -1 !important;
-  align-self: start;
+  align-self: stretch;
   display: flex !important;
   flex-direction: column;
   gap: 4px;
   width: 40px !important;
+  min-height: 0;
   max-height: 100%;
   margin: 0 !important;
   padding: 2px 0 0 !important;
@@ -520,19 +549,8 @@ ${solid('panelList')} ${solid('panelTitle')} {
   clip-path: inset(50%) !important;
   white-space: nowrap !important;
 }
-${solid('footArea')} {
-  grid-column: 1 / -1;
-  grid-row: 4;
-}
-${solid('footerActions')} {
-  display: flex !important;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px;
-}
-${solid('footerActions')} [data-slot='sidebar.footer.action'] {
-  display: contents !important;
-}
+/* footArea 不再覆盖：交给宿主放置，图标栏与完整侧栏下页脚位置才一致。
+   （之前固定 grid-column: 1/-1 让它在窄轨里跨两列，切换模式时余额条会跳。） */
 ` + (entry === null ? '' : `
 /* 0.2.2-rc.2 起面板多了一层 ${entry} 包裹行：窄栏里必须把这层也压成 40px 并居中，
    否则图标会被 flex 或 "宽行" 状态推偏。
@@ -778,60 +796,6 @@ ${row}.${r.selected} .${r.title} {
     /** 运行时解析出来的原生类名；图标栏的 title 装饰效果也要用。 */
     const resolved = { root: null, panelList: null, panelRow: null, projectRow: null, groupSection: null, sessionRow: null }
 
-    /**
-     * 把自己这边的关键几何量出来发回宿主。
-     * 不做任何判断，只如实报告：元素的 x/width、计算后的 padding/margin、
-     * 以及我们用的类名。有了真实数字就不用再靠猜。
-     */
-    let reportsLeft = 2
-
-    function reportGeometry(resolved, layoutMode) {
-      if (reportsLeft <= 0) return
-      reportsLeft -= 1
-      try {
-        if (typeof window === 'undefined' || typeof window.fetch !== 'function') return
-        const measure = (selector) => {
-          try {
-            const element = selector === null ? null : document.querySelector(selector)
-            if (element === null || element === undefined) return null
-            const rect = element.getBoundingClientRect()
-            const style = window.getComputedStyle(element)
-            return {
-              selector,
-              class: String(element.className ?? '').slice(0, 120),
-              x: Math.round(rect.x * 10) / 10,
-              width: Math.round(rect.width * 10) / 10,
-              paddingLeft: style.paddingLeft,
-              marginLeft: style.marginLeft,
-              overflow: style.overflowX,
-            }
-          } catch {
-            return null
-          }
-        }
-        const rows = []
-        for (const key of ['root', 'panelList', 'panelRow', 'projectRow', 'sessionRow', 'groupSection']) {
-          const name = resolved[key]
-          if (name === null || name === undefined) continue
-          rows.push(measure('.' + name))
-        }
-        const payload = {
-          layoutMode,
-          dpr: window.devicePixelRatio ?? 1,
-          viewport: typeof window.innerWidth === 'number' ? window.innerWidth : null,
-          at: new Date().toISOString(),
-          items: rows.filter((row) => row !== null),
-        }
-        void window.fetch.bind(window)(REPORT_URL, {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify(payload),
-        }).catch(() => {})
-      } catch {
-        // 诊断失败不影响任何功能
-      }
-    }
-
     function currencySymbol(currency) {
       return currency === 'USD' ? '$' : '¥'
     }
@@ -864,6 +828,8 @@ ${row}.${r.selected} .${r.title} {
       const [snapshot, setSnapshot] = React.useState(null)
       const [pending, setPending] = React.useState(true)
       const [failure, setFailure] = React.useState(null)
+      /* 上一次"读成功"的快照。短暂读不到时继续显示它，而不是闪一下"未登录"。 */
+      const lastGood = React.useRef(null)
       /* 布局模式：按钮要跟状态一致，所以走订阅；hook 无条件调用。 */
       const layoutNow = React.useSyncExternalStore(subscribeLayout, () => layoutMode, () => layoutMode)
 
@@ -880,7 +846,21 @@ ${row}.${r.selected} .${r.title} {
           })
           if (!response.ok) throw new Error('HTTP ' + response.status)
           const next = await response.json()
-          setSnapshot(next)
+          if (next !== null && next.state === 'ready') {
+            lastGood.current = next
+            setSnapshot(next)
+          } else {
+            /* 非 ready（未登录/暂不可用/出错）时，如果 5 分钟内读到过余额，
+               先继续显示旧值并在悬浮里标明"上次读数"，不让界面来回跳。 */
+            /* 只有"暂时读不到/出错"才回退旧值；真正的登出必须如实显示，
+               否则用户登出后还会看到旧余额（最长 5 分钟）。 */
+            const state = next === null ? null : next.state
+            const transient = state !== 'signed-out'
+            const previous = lastGood.current
+            const fresh = transient && previous !== null && Number.isFinite(previous.at) && Date.now() - previous.at < 5 * 60_000
+            if (!transient) lastGood.current = null
+            setSnapshot(fresh ? { ...previous, stale: true, state: 'ready', lastState: state } : next)
+          }
           setFailure(null)
         } catch (error) {
           setFailure(error instanceof Error ? error.message : String(error))
@@ -931,13 +911,17 @@ ${row}.${r.selected} .${r.title} {
           t('balance.toppedUp') + ' ' + symbol + formatAmount(snapshot.toppedUp),
           t('balance.granted') + ' ' + symbol + formatAmount(snapshot.granted),
         ].join(' · ')
+        /* 暂时读不到最新值时，用的是 5 分钟内最后一次成功读数：说清楚，别让人以为界面卡住。 */
+        if (snapshot.stale === true) {
+          label = label + '\n' + t('balance.stale')
+        }
       } else if (snapshot !== null && snapshot.state === 'signed-out') {
         text = t('balance.signedOut')
         label = t('balance.signedOutHint')
-      } else if (snapshot !== null && snapshot.state === 'error') {
-        text = '—'
-        label = String(snapshot.message ?? failure ?? t('balance.unavailable'))
-      } else if (failure !== null) {
+        } else if (snapshot !== null && (snapshot.state === 'error' || snapshot.state === 'unavailable')) {
+          text = '—'
+          label = String(snapshot.message ?? failure ?? t('balance.unavailable'))
+        } else if (failure !== null) {
         text = '—'
         label = failure
       }
@@ -1060,6 +1044,7 @@ ${row}.${r.selected} .${r.title} {
       'layout.toFull': '切换到完整侧栏',
       'layout.toRail': '切换为图标栏',
       'balance.unavailable': '余额暂不可用',
+      'balance.stale': '暂时读不到最新余额，显示的是上次成功的读数',
       'balance.updated': '更新于',
       'balance.toppedUp': '充值',
       'balance.granted': '赠金',
@@ -1082,6 +1067,7 @@ ${row}.${r.selected} .${r.title} {
       'layout.toFull': 'Switch to the full sidebar',
       'layout.toRail': 'Switch to the icon rail',
       'balance.unavailable': 'Balance unavailable',
+      'balance.stale': 'Showing the last successful reading; the latest one is not available right now',
       'balance.updated': 'Updated',
       'balance.toppedUp': 'Topped up',
       'balance.granted': 'Granted',
@@ -1175,6 +1161,12 @@ ${row}.${r.selected} .${r.title} {
             const rowsQuick = resolveOptional(ROWS_SHEET, 'rowQuickActions')
             const rowsPin = resolveOptional(ROWS_SHEET, 'pinIndicator')
             const rowsPinnedAction = resolveOptional(ROWS_SHEET, 'pinnedAction')
+            /* 宿主的行尾区域（放取消固定按钮等）有 min-width: 31px。
+               40px 的图标列里它会挤走图标：16 + 6 + 31 = 53 > 40。 */
+            const panelTrailing = resolveOptional(SIDEBAR_SHEET, 'panelTrailing')
+            /* 宿主的"取消固定"是绝对定位、宽 28px，正好压在 40px 列的图标上。
+               窄轨下隐藏它；要取消固定就切到完整侧栏。 */
+            const panelUnpin = resolveOptional(SIDEBAR_SHEET, 'panelUnpin')
             const parts = [BASE_CSS]
             if (browser !== null) parts.push(insetCss(browser.root))
             if (rows !== null) parts.push(hierarchyCss(rows))
@@ -1210,12 +1202,13 @@ ${row}.${r.selected} .${r.title} {
               } catch {
                 panelRowIsButton = false
               }
-              parts.push(railChipCss())
               const overlap = railOverlapCss(sidebar, {
                 rowQuickActions: rowsQuick,
                 pinnedAction: rowsPinnedAction,
                 pinIndicator: rowsPin,
                 panelRowIsButton,
+                panelTrailing,
+                panelUnpin,
               })
               if (overlap !== '') parts.push(overlap)
             }
@@ -1228,7 +1221,6 @@ ${row}.${r.selected} .${r.title} {
             }
             tag.textContent = parts.join('\n')
             rowsResolved = rows !== null
-            reportGeometry(resolved, layoutMode)
             return sidebar !== null && browser !== null && rows !== null
           }
 

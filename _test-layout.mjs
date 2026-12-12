@@ -129,7 +129,9 @@ assert.ok(!styleTag.textContent.includes('grid-template-columns: 40px'), 'full �
 assert.ok(!styleTag.textContent.includes('rowQuickActions'), 'full 下不应再隐藏宿主按钮')
 assert.ok(styleTag.textContent.includes('[data-dsh-rail-balance]'), 'full 下余额条样式必须保留')
 assert.ok(styleTag.textContent.includes('[data-dsh-rail-layout-toggle]'), 'full 下切换按钮样式必须保留')
-assert.ok(!/\[data-dsh-rail-balance\][^}]*flex: 0 0 100%/.test(styleTag.textContent), 'full 下余额条不能再独占整行（会把切换按钮挤出可视区）')
+/* 余额条现在两种模式都是整行宽：切换按钮就在它内部，不会再被挤出可视区；
+   要求两种模式的 CSS **一致地**包含这条，避免切换时宽度跳动。 */
+assert.ok(/\[data-dsh-rail-balance\][\s\S]{0,200}?flex: 0 0 100%/.test(styleTag.textContent), 'full 下余额条也应独占整行（与图标栏一致）')
 console.log('OK   切到完整侧栏：宿主覆盖消失、自身样式保留、选择已持久化')
 
 /* 3) 按钮文案跟随模式 */

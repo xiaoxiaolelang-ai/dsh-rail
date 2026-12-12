@@ -42,7 +42,7 @@ function makeCtx(services) {
 
 // --- 1. 既没登录也没有 Key ---
 apply(makeCtx({}))
-assert.equal(routes.size, 3, 'three routes registered (balance / refresh / client report)')
+assert.equal(routes.size, 2, 'both routes registered (balance / refresh)')
 const first = await routes.get('/api/dsh-rail/balance').fetch(new Request('http://x/api/dsh-rail/balance'))
 const firstBody = await first.json()
 assert.equal(firstBody.state, 'signed-out', 'no account and no key reports signed-out')

@@ -16,16 +16,11 @@ import { dirname, join } from 'node:path'
 
 const BALANCE_PATH = '/api/dsh-rail/balance'
 const REFRESH_PATH = '/api/dsh-rail/balance/refresh'
-/**
- * 客户端把量到的几何写回来：我们看不到用户的界面，布局类问题靠猜已经错过三次。
- * 只在启动与切换布局时各写一次，落在 DSH_HOME/dsh-rail/client-report.json。
- */
-const REPORT_PATH = '/api/dsh-rail/report'
 /** 余额变化很慢；30 秒内复用上一次结果，避免连点刷新把上游打爆。 */
 const CACHE_MS = 30_000
 const API_KEY_REF = 'DEEPSEEK_API_KEY'
 const API_URL = 'https://api.deepseek.com/user/balance'
-const VERSION = '0.6.9'
+const VERSION = '0.7.0'
 
 export const inject = ['connection']
 
@@ -339,6 +334,9 @@ function walletCurrency(primary, bonus) {
   return primary?.currency ?? bonus?.currency ?? 'CNY'
 }
 
+/** 连续两次读到 signed-out 才认定登出（防令牌刷新期间误报）。 */
+let signedOutStreak = 0
+
 /** 内置账号：`credential-stored` 才往下查，未登录直接回报 signed-out。 */
 async function fromAccount(ctx) {
   const account = ctx.get('deepseekAccount')
@@ -354,10 +352,19 @@ async function fromAccount(ctx) {
   // 充值地址和登录状态无关：未登录时也给出去，前端才好显示"去充值"。
   const link = view.links === undefined || view.links === null ? undefined : view.links.topUpUrl
   if (typeof link === 'string' && /^https:\/\//.test(link)) knownTopUpUrl = link
-  if (view.status !== 'credential-stored') return { state: 'signed-out' }
+  if (view.status !== 'credential-stored') {
+    /* 账号服务刷新令牌时会短暂报 signed-out。一次就认定登出会让余额条
+       每分钟闪一次"未登录"；连续两次再确认，真登出最多晚一次轮询。 */
+    signedOutStreak += 1
+    if (signedOutStreak < 2) return { state: 'unavailable', message: '正在确认登录状态' }
+    return { state: 'signed-out' }
+  }
+  signedOutStreak = 0
 
   const result = await account.getBalance(clientMetadata())
-  if (result === null) return { state: 'signed-out' }
+  /* null = 这次没拿到结果（服务重启中、请求还没返回），不是"登出"。
+     真正的登出是上面 status !== 'credential-stored'。 */
+  if (result === null) return { state: 'unavailable', message: '账号余额暂无响应' }
   if (result.status === 'failed') return { state: 'error', message: '账号余额查询失败' }
 
   const toppedUp = pickWallet(result.value, 'CNY')
@@ -494,35 +501,6 @@ export function apply(ctx) {
     'dsh-rail: balance refresh route',
   )
 
-  ctx.effect(
-    () =>
-      ctx.connection.fetch.register({
-        path: REPORT_PATH,
-        methods: ['POST'],
-        requestBody: 'buffered',
-        fetch: async (request) => {
-          try {
-            const text = await request.text()
-            persistReport(text)
-            return json({ ok: true })
-          } catch (error) {
-            return json({ ok: false, message: describe(error) })
-          }
-        },
-      }),
-    'dsh-rail: client geometry report route',
-  )
-}
-
-/** 客户端量到的几何，直接落盘，方便在会话里读取定位。 */
-function persistReport(text) {
-  try {
-    const file = join(dirname(stateFile()), 'client-report.json')
-    mkdirSync(dirname(file), { recursive: true })
-    writeFileSync(file, String(text).slice(0, 32_000), 'utf8')
-  } catch {
-    // 写不进去就只影响诊断，不影响记账
-  }
 }
 
 export { stampDaySpend }

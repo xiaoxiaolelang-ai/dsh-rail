@@ -203,6 +203,7 @@ console.log('OK  无地址：标题退回"点击立即刷新"')
   const states = [
     { state: 'signed-out', currency: 'CNY' },
     { state: 'error', message: 'boom', currency: 'CNY' },
+    { state: 'unavailable', message: '账号余额暂无响应', currency: 'CNY' },
     { state: 'ready', total: '3.00', toppedUp: '3.00', granted: '0.00', currency: 'CNY', at: Date.now() },
   ]
   for (const state of states) {

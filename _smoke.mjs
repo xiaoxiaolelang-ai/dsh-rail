@@ -13,7 +13,7 @@ const source = fs.readFileSync(path.join(here, 'client.js'), 'utf8')
 const HASHLESS = {
   '@deepseek-ai/dsh-client-ui-sidebar/SidebarRoot.module.css': [
     'root', 'collapsed', 'logoRow', 'newSession', 'panelList', 'panelRow', 'panelActive', 'panelTitle',
-    'regionArea', 'footArea', 'footerActions',
+    'regionArea', 'footArea', 'footerActions', 'panelUnpin', 'panelTrailing',
   ].map((key) => `.wtg9ga_${key}{}`).join(''),
   '@deepseek-ai/dsh-client-ui-workspace/WorkspaceBrowser.module.css': '.GAkraW_root{}.GAkraW_groupSection{}.GAkraW_flatList{}.GAkraW_workspaceDropBefore{}.GAkraW_workspaceDropAfter{}',
   '@deepseek-ai/dsh-client-ui-workspace/Rows.module.css':
@@ -124,13 +124,16 @@ const checks = [
   ['.wnFoaW_projectRow[data-dsh-rail-count]::after', 'session count badge'],
   ['content: attr(data-dsh-rail-count)', 'count rendered from attribute'],
   ['[data-dsh-rail-balance-metric-label]', 'metric labels styled'],
+  ['flex-wrap: nowrap', 'balance row never wraps (toggle stays on the same line)'],
+  ['@container (max-width: 210px)', 'narrow sidebar drops the cumulative metric first'],
   ['[data-dsh-rail-balance-sep]', 'metric separator styled'],
   ['dsw-focus-ring-color', 'focus accent bar'],
   ['[data-dsh-rail-balance]', 'balance chip'],
-  ['flex: 0 0 100%', 'chip takes a full row'],
+  ['[data-slot=\'sidebar.footer.action\'] {\n  display: contents !important;\n}', 'footer slot is transparent in both modes'],
   /* 窄栏里行内按钮会盖住图标：必须隐藏，且只在 collapsed 下隐藏 */
   ['.wtg9ga_root .wnFoaW_rowQuickActions { display: none !important; }', '窄轨隐藏行内快捷操作（取消固定等）'],
   ['.wtg9ga_root .wnFoaW_pinnedAction { display: none !important; }', '窄轨隐藏取消固定按钮'],
+  ['.wtg9ga_root .wtg9ga_panelUnpin { display: none !important; }', '窄轨隐藏行内取消固定（会盖住图标）'],
   ['.wtg9ga_root .wnFoaW_pinIndicator { display: none !important; }', '窄轨隐藏固定标记'],
   ['.wtg9ga_panelRow button { display: none !important; }', '窄轨隐藏面板行里的嵌套按钮'],
   ['.wtg9ga_panelRow {', '窄轨面板行规则存在'],
