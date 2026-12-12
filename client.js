@@ -21,6 +21,8 @@ window.__ModuleLoader__.load({
     const NS = 'dsh-rail'
     const BALANCE_URL = '/api/dsh-rail/balance'
     const REFRESH_URL = '/api/dsh-rail/balance/refresh'
+    /* 把自己的几何量一次发回宿主：布局问题看不到界面时，这是唯一可靠的证据。 */
+    const REPORT_URL = '/api/dsh-rail/report'
     /** 余额变化慢，60 秒一轮足够；窗口重新获得焦点时也会补一次。 */
     const POLL_MS = 60_000
     /**
@@ -81,6 +83,7 @@ window.__ModuleLoader__.load({
       try {
         window.localStorage.setItem(LAYOUT_KEY, value)
       } catch {}
+      reportsLeft = 2
       for (const listener of layoutListeners) listener()
     }
 
@@ -449,17 +452,19 @@ ${solid('root')}${solid('collapsed')} ${box} {
 }
 `) + `
 ${box} > ${solid('panelList')} {
-  grid-column: 1;
-  grid-row: 1 / -1;
+  /* 宿主用 grid-area: 2/2 指定位置，必须用 !important 才能盖过它。 */
+  grid-column: 1 !important;
+  grid-row: 1 / -1 !important;
+  grid-area: auto / 1 / 1 / -1 !important;
   align-self: start;
   display: flex !important;
   flex-direction: column;
   gap: 4px;
-  width: 40px;
+  width: 40px !important;
   max-height: 100%;
   margin: 0 !important;
-  padding: 2px 0 0;
-  overflow-x: hidden;
+  padding: 2px 0 0 !important;
+  overflow-x: visible;
   overflow-y: auto;
   scrollbar-width: none;
 }
@@ -478,6 +483,7 @@ ${solid('panelRow')} {
 }
 ${solid('panelRow')} > * {
   margin-inline: 0 !important;
+  flex: none;
 }
 ${solid('panelList')}::-webkit-scrollbar {
   display: none;
@@ -491,12 +497,14 @@ ${box} > ${solid('regionArea')} {
 ${solid('panelRow')} {
   position: relative;
   justify-content: center !important;
-  width: 36px !important;
+  width: 100% !important;
+  max-width: 40px !important;
   height: 36px !important;
   min-height: 36px !important;
-  margin: 0 auto !important;
+  margin: 0 !important;
   padding: 0 !important;
   border-inline-width: 0 !important;
+  box-sizing: border-box !important;
 }
 /* 只把文字从视觉上收起来：按钮的无障碍名字仍在。 */
 ${solid('panelList')} ${solid('panelTitle')} {
@@ -761,6 +769,60 @@ ${row}.${r.selected} .${r.title} {
 
     /** 运行时解析出来的原生类名；图标栏的 title 装饰效果也要用。 */
     const resolved = { root: null, panelList: null, panelRow: null, projectRow: null, groupSection: null, sessionRow: null }
+
+    /**
+     * 把自己这边的关键几何量出来发回宿主。
+     * 不做任何判断，只如实报告：元素的 x/width、计算后的 padding/margin、
+     * 以及我们用的类名。有了真实数字就不用再靠猜。
+     */
+    let reportsLeft = 2
+
+    function reportGeometry(resolved, layoutMode) {
+      if (reportsLeft <= 0) return
+      reportsLeft -= 1
+      try {
+        if (typeof window === 'undefined' || typeof window.fetch !== 'function') return
+        const measure = (selector) => {
+          try {
+            const element = selector === null ? null : document.querySelector(selector)
+            if (element === null || element === undefined) return null
+            const rect = element.getBoundingClientRect()
+            const style = window.getComputedStyle(element)
+            return {
+              selector,
+              class: String(element.className ?? '').slice(0, 120),
+              x: Math.round(rect.x * 10) / 10,
+              width: Math.round(rect.width * 10) / 10,
+              paddingLeft: style.paddingLeft,
+              marginLeft: style.marginLeft,
+              overflow: style.overflowX,
+            }
+          } catch {
+            return null
+          }
+        }
+        const rows = []
+        for (const key of ['root', 'panelList', 'panelRow', 'projectRow', 'sessionRow', 'groupSection']) {
+          const name = resolved[key]
+          if (name === null || name === undefined) continue
+          rows.push(measure('.' + name))
+        }
+        const payload = {
+          layoutMode,
+          dpr: window.devicePixelRatio ?? 1,
+          viewport: typeof window.innerWidth === 'number' ? window.innerWidth : null,
+          at: new Date().toISOString(),
+          items: rows.filter((row) => row !== null),
+        }
+        void window.fetch.bind(window)(REPORT_URL, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(payload),
+        }).catch(() => {})
+      } catch {
+        // 诊断失败不影响任何功能
+      }
+    }
 
     function currencySymbol(currency) {
       return currency === 'USD' ? '$' : '¥'
@@ -1158,6 +1220,7 @@ ${row}.${r.selected} .${r.title} {
             }
             tag.textContent = parts.join('\n')
             rowsResolved = rows !== null
+            reportGeometry(resolved, layoutMode)
             return sidebar !== null && browser !== null && rows !== null
           }
 

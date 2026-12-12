@@ -16,11 +16,16 @@ import { dirname, join } from 'node:path'
 
 const BALANCE_PATH = '/api/dsh-rail/balance'
 const REFRESH_PATH = '/api/dsh-rail/balance/refresh'
+/**
+ * 客户端把量到的几何写回来：我们看不到用户的界面，布局类问题靠猜已经错过三次。
+ * 只在启动与切换布局时各写一次，落在 DSH_HOME/dsh-rail/client-report.json。
+ */
+const REPORT_PATH = '/api/dsh-rail/report'
 /** 余额变化很慢；30 秒内复用上一次结果，避免连点刷新把上游打爆。 */
 const CACHE_MS = 30_000
 const API_KEY_REF = 'DEEPSEEK_API_KEY'
 const API_URL = 'https://api.deepseek.com/user/balance'
-const VERSION = '0.6.7'
+const VERSION = '0.6.8'
 
 export const inject = ['connection']
 
@@ -488,6 +493,36 @@ export function apply(ctx) {
       }),
     'dsh-rail: balance refresh route',
   )
+
+  ctx.effect(
+    () =>
+      ctx.connection.fetch.register({
+        path: REPORT_PATH,
+        methods: ['POST'],
+        requestBody: 'buffered',
+        fetch: async (request) => {
+          try {
+            const text = await request.text()
+            persistReport(text)
+            return json({ ok: true })
+          } catch (error) {
+            return json({ ok: false, message: describe(error) })
+          }
+        },
+      }),
+    'dsh-rail: client geometry report route',
+  )
+}
+
+/** 客户端量到的几何，直接落盘，方便在会话里读取定位。 */
+function persistReport(text) {
+  try {
+    const file = join(dirname(stateFile()), 'client-report.json')
+    mkdirSync(dirname(file), { recursive: true })
+    writeFileSync(file, String(text).slice(0, 32_000), 'utf8')
+  } catch {
+    // 写不进去就只影响诊断，不影响记账
+  }
 }
 
 export { stampDaySpend }
