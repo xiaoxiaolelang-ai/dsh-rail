@@ -1063,7 +1063,7 @@ ${row}.${r.selected} .${r.title} {
           let observer = null
           let timer = 0
 
-          const paint = () => {
+          const paintOnce = () => {
             if (disposed) return true
             domClasses = null
             /* 完整侧栏：宿主覆盖类规则全部去掉，但**保留我们自己组件的样式**
@@ -1152,6 +1152,17 @@ ${row}.${r.selected} .${r.title} {
             return sidebar !== null && browser !== null && rows !== null
           }
 
+          /* 任何一步解析失败都只降级，**绝不让 apply 抛错**：
+             apply 抛错会让客户端半边同步失败，最坏情况下整个壳起不来。
+             之前 body 可能还不存在（插件在 <head> 阶段求值），observe(null) 就会抛。 */
+          const paint = () => {
+            try {
+              return paintOnce()
+            } catch {
+              return false
+            }
+          }
+
           if (!paint()) {
             observer = new MutationObserver(() => {
               if (paint() && observer !== null) {
@@ -1159,7 +1170,11 @@ ${row}.${r.selected} .${r.title} {
                 observer = null
               }
             })
-            observer.observe(document.head, { childList: true, subtree: true })
+            try {
+              observer.observe(document.head, { childList: true, subtree: true })
+            } catch {
+              observer = null
+            }
             timer = window.setTimeout(() => {
               if (observer !== null) {
                 observer.disconnect()
@@ -1168,16 +1183,26 @@ ${row}.${r.selected} .${r.title} {
             }, 15_000)
           } else if (!rowsResolved) {
             /* 侧栏类名拿到了，但列表行还没挂载（新窗口、或工作区还没渲染）。
-               这时不许崩，也不许停在半成品：盯着 body，等行出现再画一次。 */
-            observer = new MutationObserver(() => {
-              if (disposed) return
-              if (!paint()) return
-              if (rowsResolved && observer !== null) {
-                observer.disconnect()
+               这时不许崩，也不许停在半成品：等行出现再画一次。
+               观察目标要挑存在的那个：插件可能在 <body> 还不存在的阶段求值。 */
+            const target = typeof document !== 'undefined'
+              ? (document.body ?? document.documentElement ?? null)
+              : null
+            if (target !== null && target !== undefined) {
+              observer = new MutationObserver(() => {
+                if (disposed) return
+                if (!paint()) return
+                if (rowsResolved && observer !== null) {
+                  observer.disconnect()
+                  observer = null
+                }
+              })
+              try {
+                observer.observe(target, { childList: true, subtree: true })
+              } catch {
                 observer = null
               }
-            })
-            observer.observe(document.body, { childList: true, subtree: true })
+            }
             timer = window.setTimeout(() => {
               if (observer !== null) {
                 observer.disconnect()
@@ -1414,7 +1439,20 @@ ${row}.${r.selected} .${r.title} {
                 waitObserver = null
               }
             })
-            waitObserver.observe(document.body, { childList: true, subtree: true })
+            /* body 可能还不存在（插件在 <head> 阶段求值）：observe(null) 会抛错，
+               而 apply 抛错会让客户端半边同步失败，最坏情况下整个壳起不来。 */
+            const bodyTarget = typeof document !== 'undefined'
+              ? (document.body ?? document.documentElement ?? null)
+              : null
+            if (bodyTarget === null || bodyTarget === undefined) {
+              waitObserver = null
+            } else {
+              try {
+                waitObserver.observe(bodyTarget, { childList: true, subtree: true })
+              } catch {
+                waitObserver = null
+              }
+            }
             retry = window.setTimeout(() => {
               if (waitObserver !== null) {
                 waitObserver.disconnect()
