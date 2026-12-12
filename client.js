@@ -781,7 +781,8 @@ ${row}.${r.selected} .${r.title} {
       const load = React.useCallback(async (force) => {
         setPending(true)
         try {
-          const request = typeof window !== 'undefined' && typeof window.fetch === 'function' ? window.fetch : null
+          /* 必须绑回 window：fetch 是 Window 上的方法，脱离 this 调用在 Chromium 里会抛 Illegal invocation。 */
+      const request = typeof window !== 'undefined' && typeof window.fetch === 'function' ? window.fetch.bind(window) : null
       if (request === null) throw new Error('fetch is unavailable in this client sandbox')
       const response = await request(force ? REFRESH_URL : BALANCE_URL, {
             method: force ? 'POST' : 'GET',
