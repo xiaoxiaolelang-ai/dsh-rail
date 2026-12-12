@@ -1189,8 +1189,21 @@ ${row}.${r.selected} .${r.title} {
               ? (document.body ?? document.documentElement ?? null)
               : null
             if (target !== null && target !== undefined) {
+              /* 必须限流：启动阶段 DOM 会疯狂变动，而每次 paint 都要全量扫一遍
+                 `[class]`——不限流会把渲染线程拖死，表现就是"DSH 起不来"。 */
+              let lastPaintAt = 0
+              let attempts = 0
               observer = new MutationObserver(() => {
-                if (disposed) return
+                if (disposed || observer === null) return
+                if (attempts >= 40) {
+                  observer.disconnect()
+                  observer = null
+                  return
+                }
+                const now = Date.now()
+                if (now - lastPaintAt < 300) return
+                lastPaintAt = now
+                attempts += 1
                 if (!paint()) return
                 if (rowsResolved && observer !== null) {
                   observer.disconnect()
