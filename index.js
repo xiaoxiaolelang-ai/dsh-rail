@@ -13,6 +13,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
+import z from '@deepseek-ai/schemastery'
 
 const BALANCE_PATH = '/api/dsh-rail/balance'
 const REFRESH_PATH = '/api/dsh-rail/balance/refresh'
@@ -20,9 +21,30 @@ const REFRESH_PATH = '/api/dsh-rail/balance/refresh'
 const CACHE_MS = 30_000
 const API_KEY_REF = 'DEEPSEEK_API_KEY'
 const API_URL = 'https://api.deepseek.com/user/balance'
-const VERSION = '0.7.0'
+const VERSION = '0.7.1'
 
 export const inject = ['connection']
+
+/** 可以随余额响应一起下发给客户端的界面设置。 */
+export const Config = z.object({
+  pollSeconds: z.number().min(15).max(3600).step(1).default(60)
+    .description('Auto-refresh interval for the balance line, in seconds (15-3600).'),
+  layout: z.union(['rail', 'full']).default('rail')
+    .description('Initial sidebar layout when this browser has no saved layout choice.'),
+  showCounts: z.boolean().default(true)
+    .description('Show the number of sessions beside each workspace.'),
+})
+
+/** 不依赖 Schemastery 的调用方式也能安全兜底（测试、旧 loader）。 */
+export function resolveUiSettings(config) {
+  const rawPoll = Number(config?.pollSeconds)
+  const pollSeconds = Number.isFinite(rawPoll) ? Math.min(3600, Math.max(15, Math.round(rawPoll))) : 60
+  return {
+    pollSeconds,
+    layout: config?.layout === 'full' ? 'full' : 'rail',
+    showCounts: config?.showCounts !== false,
+  }
+}
 
 /**
  * 当天余额的基准值：当天第一次读数即为"今天开始时的余额"。
@@ -478,14 +500,17 @@ function json(value) {
   })
 }
 
-export function apply(ctx) {
+export function apply(ctx, config) {
+  const ui = resolveUiSettings(config)
+  const jsonWithUi = (value) => json({ ...value, ui })
+
   ctx.effect(
     () =>
       ctx.connection.fetch.register({
         path: BALANCE_PATH,
         methods: ['GET'],
         requestBody: 'buffered',
-        fetch: async () => json(await snapshot(ctx, false)),
+        fetch: async () => jsonWithUi(await snapshot(ctx, false)),
       }),
     'dsh-rail: balance route',
   )
@@ -496,7 +521,7 @@ export function apply(ctx) {
         path: REFRESH_PATH,
         methods: ['POST'],
         requestBody: 'buffered',
-        fetch: async () => json(await snapshot(ctx, true)),
+        fetch: async () => jsonWithUi(await snapshot(ctx, true)),
       }),
     'dsh-rail: balance refresh route',
   )

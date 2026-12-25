@@ -7,6 +7,20 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
+/* 这个脚本是日志式检查：任何一行以 FAIL 开头都必须让进程失败，CI 才能拦住回归。 */
+let failed = 0
+const log = console.log
+console.log = (...args) => {
+  if (typeof args[0] === 'string' && args[0].startsWith('FAIL')) failed += 1
+  log(...args)
+}
+process.on('exit', () => {
+  if (failed > 0) {
+    log('\n' + failed + ' smoke check(s) failed')
+    process.exitCode = 1
+  }
+})
+
 const here = path.dirname(fileURLToPath(import.meta.url))
 const source = fs.readFileSync(path.join(here, 'client.js'), 'utf8')
 
@@ -109,16 +123,7 @@ const checks = [
   ['--dsh-session-list-edge-inset', 'scrollbar inset'],
   ['.wnFoaW_sessionRow', 'session row hierarchy'],
   ['.wnFoaW_selected', 'selected row'],
-  ['.GAkraW_groupSection + .GAkraW_groupSection', 'workspace divider'],
-  ['.wnFoaW_projectRow {\n  position: relative;\n  font-weight: 500;', 'workspace header stays static'],
-  ['var(--dsh-workspace-indent, 0px)', 'group guide line'],
-  ['top: var(--dsh-rail-guide-top);', 'guide top comes from measurement only'],
-  ['.GAkraW_groupSection {\n  padding-top: 8px', 'uniform group padding'],
-  ['border-radius: 999px', 'rounded separators'],
-  ['var(--dsw-alias-state-business-primary, var(--dsw-alias-brand-primary, #4d6bfe)) 26%', 'workspace band tinted and thinned'],
-  ['label-primary, #1a1a1a) 9%', 'session hairline neutral and fainter'],
-  ['.wnFoaW_sessionRow:not(.wnFoaW_dropAfter)::after', 'session separator'],
-  ['state-business-primary', 'selected session accent'],
+  ['.wnFoaW_projectRow {\n  font-weight: 500;', 'workspace header stays static'],
   ['.wtg9ga_panelActive::before', 'rail active bar'],
   ['[data-dsh-rail-balance-dot]', 'balance status dot'],
   ['.wnFoaW_projectRow[data-dsh-rail-count]::after', 'session count badge'],
@@ -127,7 +132,6 @@ const checks = [
   ['flex-wrap: nowrap', 'balance row never wraps (toggle stays on the same line)'],
   ['@container (max-width: 210px)', 'narrow sidebar drops the cumulative metric first'],
   ['[data-dsh-rail-balance-sep]', 'metric separator styled'],
-  ['dsw-focus-ring-color', 'focus accent bar'],
   ['[data-dsh-rail-balance]', 'balance chip'],
   ['[data-slot=\'sidebar.footer.action\'] {\n  display: contents !important;\n}', 'footer slot is transparent in both modes'],
   /* 窄栏里行内按钮会盖住图标：必须隐藏，且只在 collapsed 下隐藏 */
@@ -142,6 +146,17 @@ const checks = [
 ]
 for (const [needle, label] of checks) {
   console.log((css.includes(normalize(needle)) ? 'OK   ' : 'FAIL ') + label)
+}
+const removed = [
+  ['.GAkraW_groupSection + .GAkraW_groupSection', 'workspace divider removed'],
+  ['var(--dsh-workspace-indent, 0px)', 'workspace guide line removed'],
+  ['--dsh-rail-guide-top', 'guide measurement variable removed'],
+  ['.wnFoaW_sessionRow:not(.wnFoaW_dropAfter)::after', 'session hairline removed'],
+  ['.wnFoaW_sessionRow.wnFoaW_selected::before', 'selected session accent bar removed'],
+  [':focus-within::before', 'focus accent bar removed'],
+]
+for (const [needle, label] of removed) {
+  console.log((css.includes(normalize(needle)) ? 'FAIL ' : 'OK   ') + label)
 }
 for (const bad of ['undefined', 'null}', 'NaN']) {
   if (css.includes(bad)) console.log('FAIL  output contains ' + bad)

@@ -15,7 +15,7 @@ const TEST_HOME = mkdtempSync(pathMod.join(tmpdir(), 'dsh-rail-home-'))
 process.env.DSH_HOME = TEST_HOME
 
 const here = path.dirname(fileURLToPath(import.meta.url))
-const { apply, inject } = await import('file://' + path.join(here, 'index.js').replace(/\\/g, '/'))
+const { apply, inject, Config, resolveUiSettings } = await import('file://' + path.join(here, 'index.js').replace(/\\/g, '/'))
 
 assert.deepEqual(inject, ['connection'], 'host inject should declare connection')
 
@@ -361,6 +361,23 @@ console.log('OK   分钱包累计: 消费', r1.spentToday, '->', r2.spentToday, 
   assert.ok(saved.sinceOf !== null && typeof saved.sinceOf === "object", "必须写出每币种的起始日")
   assert.equal(saved.currency, "CNY", "认领币种")
   console.log("OK   旧浮点尾巴清理: spent " + saved.spent + " / 累计 " + saved.totalSpent)
+}
+
+// --- 13. 配置：schema 默认值、非法值拦截，以及响应里带出 ui 设置 ---
+{
+  assert.deepEqual(Config({}), { pollSeconds: 60, layout: 'rail', showCounts: true }, 'Config defaults')
+  assert.throws(() => Config({ pollSeconds: 5 }), 'pollSeconds below 15 must be rejected')
+  assert.deepEqual(resolveUiSettings({ pollSeconds: 99999, layout: 'nope', showCounts: false }), {
+    pollSeconds: 3600,
+    layout: 'rail',
+    showCounts: false,
+  })
+  routes.clear()
+  apply(makeCtx({}), { pollSeconds: 30, layout: 'full', showCounts: false })
+  const res = await routes.get('/api/dsh-rail/balance').fetch(new Request('http://x/api/dsh-rail/balance'))
+  const body = await res.json()
+  assert.deepEqual(body.ui, { pollSeconds: 30, layout: 'full', showCounts: false }, 'balance responses carry ui settings')
+  console.log('OK   Config 校验 + 余额响应下发 ui 设置')
 }
 
 console.log('host smoke done')

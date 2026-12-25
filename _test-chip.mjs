@@ -24,6 +24,7 @@ const SHEETS = {
 
 let seed = new Map()
 let stateIndex = 0
+const externalStoreGetters = []
 
 const React = {
   createElement: (type, props, ...children) => ({ type, props: props ?? {}, children: children.flat() }),
@@ -36,7 +37,10 @@ const React = {
   useEffect: () => {},
   useRef: (value) => ({ current: value ?? null }),
   useCallback: (fn) => fn,
-  useSyncExternalStore: (_subscribe, get) => get(),
+  useSyncExternalStore: (_subscribe, get) => {
+    externalStoreGetters.push(get)
+    return get()
+  },
 }
 
 let captured = null
@@ -84,11 +88,19 @@ function render(seeds) {
   stateIndex = 0
   return Chip({ wide: true })
 }
+const mainButtonOf = (tree) => (tree.children ?? [])
+  .find((child) => child !== null && child !== undefined && child.props !== undefined && child.props['data-dsh-rail-balance-main'] !== undefined)
 
 // 1) 初始渲染（还没拿到余额）：不能抛错
 const initial = render()
 assert.ok(initial !== null && initial !== undefined, 'initial render must return a node')
-assert.equal(initial.props['data-dsh-rail-balance'], '', 'initial render must be the balance button')
+assert.equal(initial.type, 'div', 'outer balance row is a plain container, not a button')
+assert.equal(initial.props['data-dsh-rail-balance'], '', 'initial render keeps the balance row attribute')
+const initialMain = mainButtonOf(initial)
+assert.ok(initialMain !== undefined, 'balance row must contain a real main button')
+assert.equal(initialMain.type, 'button')
+assert.equal(initialMain.props.type, 'button', 'main balance control must be a native button')
+assert.equal(initial.props.onClick, undefined, 'outer row must not be an interactive button')
 
 // 2) ready + 有充值地址：提示改成"去充值"，点击打开该地址
 const readyWithUrl = new Map([[0, {
@@ -98,14 +110,15 @@ const readyWithUrl = new Map([[0, {
 }]])
 opened.length = 0
 const withUrl = render(readyWithUrl)
-assert.ok(String(withUrl.props.title).includes('去充值'), 'title must offer the top-up action')
-withUrl.props.onClick({ shiftKey: false })
+const withUrlMain = mainButtonOf(withUrl)
+assert.ok(String(withUrlMain.props.title).includes('去充值'), 'title must offer the top-up action')
+withUrlMain.props.onClick({ shiftKey: false })
 assert.deepEqual(opened.map((o) => o.url), ['https://platform.deepseek.com/top_up'], 'clicking must open the top-up page')
 assert.equal(opened[0].features, 'noopener,noreferrer', 'open flags must match the host convention')
 
 // 3) Shift + 点击不打开页面（走刷新分支）
 opened.length = 0
-withUrl.props.onClick({ shiftKey: true })
+withUrlMain.props.onClick({ shiftKey: true })
 assert.equal(opened.length, 0, 'shift+click must not open a window')
 
 // 4) ready 但没有地址：提示退回"点击立即刷新"
@@ -114,13 +127,13 @@ const readyPlain = new Map([[0, {
   spentToday: '0.00', toppedUpToday: '0.00', grantedToday: '0.00',
 }]])
 const plain = render(readyPlain)
-assert.ok(String(plain.props.title).includes('点击立即刷新'), 'without a url the title must fall back to refresh')
+assert.ok(String(mainButtonOf(plain).props.title).includes('点击立即刷新'), 'without a url the title must fall back to refresh')
 
 // 5) 其余状态分支也要能渲染：未登录 / 查询失败（这些分支不会被上面两条覆盖）
 const signedOut = render(new Map([[0, { state: 'signed-out' }]]))
-assert.ok(String(signedOut.props.title).includes('API Key'), 'signed-out branch must render the sign-in hint')
+assert.ok(String(mainButtonOf(signedOut).props.title).includes('API Key'), 'signed-out branch must render the sign-in hint')
 const errored = render(new Map([[0, { state: 'error', message: '余额接口返回 502' }]]))
-assert.ok(String(errored.props.title).includes('502'), 'error branch must surface the reason')
+assert.ok(String(mainButtonOf(errored).props.title).includes('502'), 'error branch must surface the reason')
 // 6) 主行：余额 · 今日 · 累计；悬浮说明给出累计与起始日
 const withTotal = new Map([[0, {
   state: 'ready', total: '23.41', toppedUp: '23.00', granted: '0.41', currency: 'CNY', at: Date.now(),
@@ -149,8 +162,8 @@ assert.ok(findAttr('data-dsh-rail-balance-metrics') !== undefined, '指标必须
 const labels = nodes.filter((n) => n.props !== undefined && n.props['data-dsh-rail-balance-metric-label'] === '').map(textOf)
 assert.equal(labels.length, 2, '两个指标各有自己的小标签，实际 ' + labels.length)
 assert.ok(labels.join(',') === '今日,累计', '标签必须是“今日 / 累计”，实际 ' + labels.join(','))
-assert.ok(String(totalTree.props.title).includes('3.70'), '悬浮说明要给出累计金额')
-assert.ok(String(totalTree.props.title).includes('2026-11-01'), '悬浮说明要给出累计起始日')
+assert.ok(String(mainButtonOf(totalTree).props.title).includes('3.70'), '悬浮说明要给出累计金额')
+assert.ok(String(mainButtonOf(totalTree).props.title).includes('2026-11-01'), '悬浮说明要给出累计起始日')
 // 7) 没有完整历史日期时，不显示累计（否则 Σ 与今日同值，像算错）
 const noHistory = new Map([[0, {
   state: 'ready', total: '23.41', toppedUp: '23.00', granted: '0.41', currency: 'CNY', at: Date.now(),
@@ -221,6 +234,40 @@ console.log('OK  无地址：标题退回"点击立即刷新"')
     assert.ok(found !== null, '未登录也要有切换按钮：' + state.state)
   }
   console.log('OK   未登录/失败/正常三态都有切换按钮')
+}
+
+// 10) 宿主响应里的 ui 设置：轮询间隔、初始布局、会话数开关
+{
+  const tree = render(new Map([[0, {
+    state: 'ready', total: '1.00', toppedUp: '1.00', granted: '0.00', currency: 'CNY', at: Date.now(),
+    spentToday: '0.00', toppedUpToday: '0.00', grantedToday: '0.00',
+  }]]))
+  const main = mainButtonOf(tree)
+  const settingsGetter = [...new Set(externalStoreGetters)]
+    .find((get) => { const value = get(); return value !== null && typeof value === 'object' && 'pollSeconds' in value })
+  assert.ok(settingsGetter !== undefined, 'BalanceChip must subscribe to client settings')
+  assert.equal(settingsGetter().pollSeconds, 60, 'before any response the default poll interval is 60s')
+  let fetched = ''
+  window.fetch = async (url) => {
+    fetched = String(url)
+    return {
+      ok: true,
+      async json() {
+        return {
+          state: 'ready', total: '1.00', toppedUp: '1.00', granted: '0.00', currency: 'CNY', at: Date.now(),
+          spentToday: '0.00', toppedUpToday: '0.00', grantedToday: '0.00',
+          ui: { pollSeconds: 30, layout: 'full', showCounts: false },
+        }
+      },
+    }
+  }
+  main.props.onClick({ shiftKey: true })
+  await new Promise((resolve) => setTimeout(resolve, 20))
+  assert.ok(fetched.endsWith('/api/dsh-rail/balance/refresh'), 'main button click still calls the refresh route')
+  assert.deepEqual(settingsGetter(), { pollSeconds: 30, layout: 'full', showCounts: false }, 'response ui settings must be adopted')
+  assert.ok([...new Set(externalStoreGetters)].some((get) => get() === 'full'), 'initial layout preference must apply when no saved layout exists')
+  delete window.fetch
+  console.log('OK   响应 ui 设置：轮询 30s / 初始布局 full / 隐藏会话数')
 }
 
 console.log('\nchip checks passed')

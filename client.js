@@ -21,8 +21,8 @@ window.__ModuleLoader__.load({
     const NS = 'dsh-rail'
     const BALANCE_URL = '/api/dsh-rail/balance'
     const REFRESH_URL = '/api/dsh-rail/balance/refresh'
-    /** 余额变化慢，60 秒一轮足够；窗口重新获得焦点时也会补一次。 */
-    const POLL_MS = 60_000
+    /** 余额变化慢，默认 60 秒一轮；窗口重新获得焦点时也会补一次。 */
+    const DEFAULT_POLL_SECONDS = 60
     /**
      * 数值分层：低于阈值就换色。
      * **必须按币种给**——写死一个数字时，USD 账户下 $50（≈¥360）就会被标成"偏紧"，
@@ -64,9 +64,14 @@ window.__ModuleLoader__.load({
     const LAYOUT_KEY = 'dsh-rail:layout'
     const layoutListeners = new Set()
     let layoutMode = 'rail'
+    /** 用户亲手点过/按过切换后，既定布局优先于配置下发的默认布局。 */
+    let layoutFromStorage = false
     try {
       const saved = window.localStorage.getItem(LAYOUT_KEY)
-      if (saved === 'full' || saved === 'rail') layoutMode = saved
+      if (saved === 'full' || saved === 'rail') {
+        layoutMode = saved
+        layoutFromStorage = true
+      }
     } catch {}
 
     function subscribeLayout(listener) {
@@ -78,10 +83,47 @@ window.__ModuleLoader__.load({
       const value = next === 'full' ? 'full' : 'rail'
       if (value === layoutMode) return
       layoutMode = value
+      layoutFromStorage = true
       try {
         window.localStorage.setItem(LAYOUT_KEY, value)
       } catch {}
       for (const listener of layoutListeners) listener()
+    }
+
+    /* —— 宿主下发的界面设置（随余额响应携带） ——
+       默认值让客户端在首包返回前也能正常工作；宿主响应里的 ui 字段会覆盖它们。 */
+    const settingsListeners = new Set()
+    let clientSettings = Object.freeze({ pollSeconds: DEFAULT_POLL_SECONDS, layout: 'rail', showCounts: true })
+
+    function getClientSettings() {
+      return clientSettings
+    }
+
+    function subscribeSettings(listener) {
+      settingsListeners.add(listener)
+      return () => settingsListeners.delete(listener)
+    }
+
+    function clampPollSeconds(raw) {
+      const value = Number(raw)
+      return Number.isFinite(value) ? Math.min(3600, Math.max(15, Math.round(value))) : DEFAULT_POLL_SECONDS
+    }
+
+    function adoptClientSettings(raw) {
+      if (raw === null || raw === undefined || typeof raw !== 'object') return
+      const previous = clientSettings
+      const next = Object.freeze({
+        pollSeconds: raw.pollSeconds === undefined ? previous.pollSeconds : clampPollSeconds(raw.pollSeconds),
+        layout: raw.layout === 'full' ? 'full' : raw.layout === 'rail' ? 'rail' : previous.layout,
+        showCounts: typeof raw.showCounts === 'boolean' ? raw.showCounts : previous.showCounts,
+      })
+      if (next.pollSeconds === previous.pollSeconds && next.layout === previous.layout && next.showCounts === previous.showCounts) return
+      clientSettings = next
+      if (!layoutFromStorage && next.layout !== layoutMode) {
+        layoutMode = next.layout
+        for (const listener of layoutListeners) listener()
+      }
+      for (const listener of settingsListeners) listener()
     }
 
     /** 从注入的 CSS Module 里取 `<hash>_<local>` 形式的真实类名。 */
@@ -217,13 +259,38 @@ window.__ModuleLoader__.load({
   font-size: 12px;
   line-height: 16px;
   text-align: left;
-  cursor: pointer;
+  cursor: default;
   font-variant-numeric: tabular-nums;
   /* 不允许换行：侧栏拉到最窄时，切换按钮曾被挤到第二行。
      一行放不下就让中间的文字截断，而不是把按钮挤下去。 */
   flex-wrap: nowrap;
   overflow: hidden;
   container-type: inline-size;
+  transition: background-color 0.12s ease;
+}
+/* 余额主按钮与布局切换按钮是兄弟：不能把一个可交互控件嵌在 <button> 里。
+   main 占满切换按钮左侧的全部空间，之前的点击区域与视觉层级保持不变。 */
+[data-dsh-rail-balance-main] {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--dsw-radius-md, 8px);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+  line-height: 16px;
+  text-align: left;
+  cursor: pointer;
+  font-variant-numeric: tabular-nums;
+  flex-wrap: nowrap;
+  overflow: hidden;
   transition: background-color 0.12s ease;
 }
 /* 很窄的时候先舍弃"累计"，保住余额与今日——按钮永远留在同一行。 */
@@ -237,7 +304,7 @@ window.__ModuleLoader__.load({
     background: var(--dsw-alias-interactive-bg-hover, var(--dsw-alias-bg-layer-2));
   }
 }
-[data-dsh-rail-balance]:focus-visible {
+[data-dsh-rail-balance-main]:focus-visible {
   outline: var(--dsw-focus-ring-width, 2px) solid
     var(--dsw-focus-ring-color, var(--dsw-alias-brand-primary));
   outline-offset: -2px;
@@ -310,7 +377,11 @@ window.__ModuleLoader__.load({
   width: 20px;
   height: 20px;
   margin-left: 4px;
+  padding: 0;
+  border: 0;
   border-radius: var(--dsw-radius-xs, 6px);
+  font: inherit;
+  appearance: none;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -578,7 +649,7 @@ ${wide} ${solid('panelRow')} {
   border-inline-width: 0 !important;
 }
 `) + (active === null ? '' : `
-/* 当前面板：左侧 2px 圆头强调条，和选中会话同一种语言。
+/* 窄栏里的当前面板指示条：左侧 2px 圆头强调条。
    这个类名单独解析：宿主哪天改了它，只是这条强调条消失，窄栏布局不受影响。 */
 .${active}::before {
   content: '';
@@ -621,66 +692,17 @@ ${row}.${r.selected} .${r.title} {
     }
 
     /**
-     * 工作区 / 会话的结构层次。
+     * 工作区 / 会话的基础文字层次。
      *
-     * 原生的层次只靠 2px 行距和 4px 组距，扫一眼分不出"这是另一个工作区"。
-     * 这里只加三样东西，全部用主题令牌 + alpha：组间的发丝线、工作区标题的字重、
-     * 选中会话左侧的 2px 强调条。不做整块底色、不加边框盒子。
+     * 工作区竖线、工作区间横线、会话发丝线和选中/焦点强调条都不再绘制：
+     * 这里交回官方默认表现，不改组间距、不抢状态图标的位置。
+     * 只保留工作区标题字重、图标对比度和会话计数。
      */
-    function structureCss(b, r, rows, guards) {
-      // 三档线条，靠「色相 + 粗细 + 浓度」一起区分，而不是只调透明度：
-      //   组间   —— 强调色的淡染（2px），读作"结构分界"
-      //   会话间 —— 中性发丝线（1px，很淡），读作"列表纹理"
-      //   竖线   —— 中性、比会话线再淡一档，读作"容器"
-      // 全部用 alpha 叠在透明上：浅色下是淡彩/淡灰，深色下是亮彩/亮灰，两头都成立。
-      // 没有引入新的色相：强调色本来就是"你在哪"的颜色，用低浓度染一下不会抢戏。
-      const strong = 'color-mix(in srgb, var(--dsw-alias-state-business-primary, var(--dsw-alias-brand-primary, #4d6bfe)) 26%, transparent)'
-      const session = 'color-mix(in srgb, var(--dsw-alias-label-primary, #1a1a1a) 9%, transparent)'
-      const guide = 'color-mix(in srgb, var(--dsw-alias-label-primary, #1a1a1a) 7%, transparent)'
-      // 拖拽指示器占着同一对伪元素。宿主的类名解析得到就加 :not 守卫；
-      // 解析不到就退化成"不加守卫"——宁可拖拽时短暂重影，也不整层结构消失。
-      const groupGuard = guards.group
-      const rowBeforeGuard = guards.rowBefore
-      const rowAfterGuard = guards.rowAfter
+    function structureCss(r) {
       return `
-/* —— 工作区之间：圆头隔离带，只画在"第二个及以后"的组顶端 —— */
-.${b.groupSection} {
-  padding-top: 8px;
-}
-.${b.groupSection} + .${b.groupSection} {
-  margin-top: 4px;
-}
-.${b.groupSection} + .${b.groupSection}${groupGuard}::after {
-  content: '';
-  position: absolute;
-  left: 10px;
-  right: 10px;
-  top: 0;
-  height: 1px;
-  border-radius: 999px;
-  background: ${strong};
-  pointer-events: none;
-}
-/* —— 从工作区那一行下面拉一条圆头竖线，把它的会话括起来 ——
-   起点由 JS 实测后写成 --dsh-rail-guide-top（组上内边距 + 工作区行高），
-   CSS 这边不做任何算术：宿主改行高、改内边距、改字号，竖线都自己跟上。
-   刻意不给兜底值：量到之前 top 解析成 auto、竖线高度归零也就是暂时不显示，
-   也好过留一个写死的数字在宿主改版后默默错位。 */
-.${b.groupSection}${groupGuard}::before {
-  content: '';
-  position: absolute;
-  left: calc(16px + var(--dsh-workspace-indent, 0px));
-  top: var(--dsh-rail-guide-top);
-  bottom: 4px;
-  width: 2px;
-  border-radius: 999px;
-  background: ${guide};
-  pointer-events: none;
-}
 /* —— 工作区那一行本身 ——（不做吸顶：sticky 依赖祖先没有 overflow 裁剪，
    而宿主的行容器不受我们控制；不做就不会有"有时吸、有时不吸"的不确定） */
 .${r.projectRow} {
-  position: relative;
   font-weight: 500;
 }
 .${r.projectRow} .${r.slot} {
@@ -700,48 +722,6 @@ ${row}.${r.selected} .${r.title} {
 /* 悬停时让位给行操作按钮，避免右边挤成一排。 */
 .${r.projectRow}:hover[data-dsh-rail-count]::after {
   display: none;
-}
-/* —— 组内会话之间：1px 圆头发丝线，落在行距里 —— */
-/* 组内才加间距；扁平视图保持原生 2px，别把它撑松。 */
-.${b.groupSection} > * + * {
-  margin-top: 4px;
-}
-.${rows.sessionRow} {
-  position: relative;
-}
-.${rows.sessionRow}${rowAfterGuard}::after {
-  content: '';
-  position: absolute;
-  left: 14px;
-  right: 8px;
-  top: -3px;
-  height: 1px;
-  border-radius: 1px;
-  background: ${session};
-  pointer-events: none;
-}
-/* —— 键盘焦点：未选中的行获得焦点时露出同款强调条 —— */
-.${rows.sessionRow}:not(.${rows.selected}):focus-within${rowBeforeGuard}::before,
-.${r.projectRow}:focus-within${rowBeforeGuard}::before {
-  content: '';
-  position: absolute;
-  left: 0;
-  top: 6px;
-  bottom: 6px;
-  width: 2px;
-  border-radius: 999px;
-  background: var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary, #4d6bfe));
-}
-/* 选中会话：左侧 2px 圆头强调条（拖拽指示器占 ::before，这里让开） */
-.${rows.sessionRow}.${rows.selected}${rowBeforeGuard}::before {
-  content: '';
-  position: absolute;
-  left: 0;
-  top: 6px;
-  bottom: 6px;
-  width: 2px;
-  border-radius: 999px;
-  background: var(--dsw-alias-state-business-primary, var(--dsw-alias-brand-primary, #4d6bfe));
 }
 `
     }
@@ -832,6 +812,9 @@ ${row}.${r.selected} .${r.title} {
       const lastGood = React.useRef(null)
       /* 布局模式：按钮要跟状态一致，所以走订阅；hook 无条件调用。 */
       const layoutNow = React.useSyncExternalStore(subscribeLayout, () => layoutMode, () => layoutMode)
+      /* 宿主配置下发的设置（轮询间隔、初始布局、会话数开关）。 */
+      const settings = React.useSyncExternalStore(subscribeSettings, getClientSettings, getClientSettings)
+      const startedRef = React.useRef(false)
 
       const load = React.useCallback(async (force) => {
         setPending(true)
@@ -846,6 +829,7 @@ ${row}.${r.selected} .${r.title} {
           })
           if (!response.ok) throw new Error('HTTP ' + response.status)
           const next = await response.json()
+          if (next !== null && typeof next === 'object') adoptClientSettings(next.ui)
           if (next !== null && next.state === 'ready') {
             lastGood.current = next
             setSnapshot(next)
@@ -876,8 +860,11 @@ ${row}.${r.selected} .${r.title} {
           if (typeof document !== 'undefined' && document.hidden) return
           void load(false)
         }
-        void load(false)
-        const timer = window.setInterval(tick, POLL_MS)
+        if (!startedRef.current) {
+          startedRef.current = true
+          void load(false)
+        }
+        const timer = window.setInterval(tick, settings.pollSeconds * 1000)
         const onFocus = () => tick()
         const onVisible = () => {
           if (typeof document !== 'undefined' && !document.hidden) tick()
@@ -890,7 +877,7 @@ ${row}.${r.selected} .${r.title} {
           window.removeEventListener('focus', onFocus)
           document.removeEventListener('visibilitychange', onVisible)
         }
-      }, [load])
+      }, [load, settings.pollSeconds])
 
       const t = BalanceChip.translate ?? ((key) => key)
       const ready = snapshot !== null && snapshot.state === 'ready'
@@ -962,12 +949,15 @@ ${row}.${r.selected} .${r.title} {
       }
 
       return h(
-        'button',
+        'div',
         {
-          type: 'button',
           'data-dsh-rail-balance': '',
           'data-tone': tone,
           'data-loading': pending && snapshot === null ? 'true' : 'false',
+        },
+        h('button', {
+          type: 'button',
+          'data-dsh-rail-balance-main': '',
           title: label,
           'aria-label': accessible,
           onClick: (event) => {
@@ -987,50 +977,42 @@ ${row}.${r.selected} .${r.title} {
             }
           },
         },
-        h('span', { 'data-dsh-rail-balance-dot': '' }),
-        h('span', { 'data-dsh-rail-balance-symbol': '' }, symbol),
-        h('span', { 'data-dsh-rail-balance-amount': '' }, text),
-        hasMetrics ? h('span', { 'data-dsh-rail-balance-sep': '', 'aria-hidden': 'true' }) : null,
-        hasMetrics
-          ? h(
-              'span',
-              { 'data-dsh-rail-balance-metrics': '' },
-              spentText === null
-                ? null
-                : h(
-                    'span',
-                    { 'data-dsh-rail-balance-metric': '' },
-                    h('span', { 'data-dsh-rail-balance-metric-label': '' }, t('balance.todayLabel')),
-                    h('span', { 'data-dsh-rail-balance-delta': '' }, spentText),
-                  ),
-              totalText === null
-                ? null
-                : h(
-                    'span',
-                    { 'data-dsh-rail-balance-metric': '' },
-                    h('span', { 'data-dsh-rail-balance-metric-label': '' }, t('balance.total')),
-                    h('span', { 'data-dsh-rail-balance-total': '' }, totalText),
-                  ),
-            )
-          : null,
-        h('span', {
+          h('span', { 'data-dsh-rail-balance-dot': '' }),
+          h('span', { 'data-dsh-rail-balance-symbol': '' }, symbol),
+          h('span', { 'data-dsh-rail-balance-amount': '' }, text),
+          hasMetrics ? h('span', { 'data-dsh-rail-balance-sep': '', 'aria-hidden': 'true' }) : null,
+          hasMetrics
+            ? h(
+                'span',
+                { 'data-dsh-rail-balance-metrics': '' },
+                spentText === null
+                  ? null
+                  : h(
+                      'span',
+                      { 'data-dsh-rail-balance-metric': '' },
+                      h('span', { 'data-dsh-rail-balance-metric-label': '' }, t('balance.todayLabel')),
+                      h('span', { 'data-dsh-rail-balance-delta': '' }, spentText),
+                    ),
+                totalText === null
+                  ? null
+                  : h(
+                      'span',
+                      { 'data-dsh-rail-balance-metric': '' },
+                      h('span', { 'data-dsh-rail-balance-metric-label': '' }, t('balance.total')),
+                      h('span', { 'data-dsh-rail-balance-total': '' }, totalText),
+                    ),
+              )
+            : null,
+        ),
+        h('button', {
+          type: 'button',
           'data-dsh-rail-layout-toggle': layoutNow,
-          role: 'button',
-          tabIndex: 0,
           'aria-label': layoutNow === 'rail' ? t('layout.toFull') : t('layout.toRail'),
           title: layoutNow === 'rail' ? t('layout.toFull') : t('layout.toRail'),
           onClick: (event) => {
-            /* 外面那层是"点一下去充值"，这里必须拦住冒泡。 */
+            /* 不再嵌套在余额按钮里；仍阻止冒泡到宿主页脚处理器。 */
             if (event !== undefined && typeof event.stopPropagation === 'function') event.stopPropagation()
             if (event !== undefined && typeof event.preventDefault === 'function') event.preventDefault()
-            setLayoutMode(layoutNow === 'rail' ? 'full' : 'rail')
-          },
-          onKeyDown: (event) => {
-            if (event === undefined || event === null) return
-            const key = String(event.key ?? '')
-            if (key !== 'Enter' && key !== ' ') return
-            if (typeof event.preventDefault === 'function') event.preventDefault()
-            if (typeof event.stopPropagation === 'function') event.stopPropagation()
             setLayoutMode(layoutNow === 'rail' ? 'full' : 'rail')
           },
         }, layoutNow === 'rail' ? '▤' : '≡'),
@@ -1128,6 +1110,19 @@ ${row}.${r.selected} .${r.title} {
            */
           let painting = false
 
+          /** 把"哪些宿主类名没解析到"挂在 <html> 上，用户/排查者不用开控制台就能看到。 */
+          const publishDegraded = (message) => {
+            try {
+              const html = document.documentElement
+              if (html === null || html === undefined) return
+              if (message === '') {
+                if (typeof html.removeAttribute === 'function') html.removeAttribute('data-dsh-rail-degraded')
+              } else if (typeof html.setAttribute === 'function') {
+                html.setAttribute('data-dsh-rail-degraded', message)
+              }
+            } catch {}
+          }
+
           const paintOnce = () => {
             if (disposed) return true
             domClasses = null
@@ -1141,6 +1136,7 @@ ${row}.${r.selected} .${r.title} {
               resolved.projectRow = null
               resolved.sessionRow = null
               resolved.groupSection = null
+              publishDegraded('')
               return true
             }
             /* 先逐键取到全部可用类名，再按"这组规则需要哪些键"去要求。 */
@@ -1154,9 +1150,6 @@ ${row}.${r.selected} .${r.title} {
                两套名字都试：新宿主生效，旧宿主仍走原路径。 */
             const browserStruct = requireKeys(resolveNames(BROWSER_SHEET, ['groupSection', 'flatList']), ['groupSection', 'flatList'])
             const rowsStruct = requireKeys(resolveNames(ROWS_SHEET, ['projectRow', 'slot']), ['projectRow', 'slot'])
-            // 拖拽指示器的类名是"可选"的：有就加 :not 守卫，没有就不加守卫。
-            const browserDrop = requireKeys(resolveNames(BROWSER_SHEET, ['workspaceDropBefore', 'workspaceDropAfter']), ['workspaceDropBefore', 'workspaceDropAfter'])
-            const rowsDrop = requireKeys(resolveNames(ROWS_SHEET, ['dropBefore', 'dropAfter']), ['dropBefore', 'dropAfter'])
             /* 窄栏里会盖住图标的两类元素：解析不到就跳过（旧宿主没有这些类名）。 */
             const rowsQuick = resolveOptional(ROWS_SHEET, 'rowQuickActions')
             const rowsPin = resolveOptional(ROWS_SHEET, 'pinIndicator')
@@ -1167,17 +1160,18 @@ ${row}.${r.selected} .${r.title} {
             /* 宿主的"取消固定"是绝对定位、宽 28px，正好压在 40px 列的图标上。
                窄轨下隐藏它；要取消固定就切到完整侧栏。 */
             const panelUnpin = resolveOptional(SIDEBAR_SHEET, 'panelUnpin')
+            const missing = []
+            if (sidebar === null) missing.push('sidebar:root,panelList,panelRow')
+            if (browser === null) missing.push('workspace:root')
+            if (rows === null) missing.push('rows:sessionRow,title,selected')
+            if (browserStruct === null) missing.push('workspace:groupSection,flatList')
+            if (rowsStruct === null) missing.push('rows:projectRow,slot')
+            publishDegraded(missing.join('; '))
             const parts = [BASE_CSS]
             if (browser !== null) parts.push(insetCss(browser.root))
             if (rows !== null) parts.push(hierarchyCss(rows))
             if (browserStruct !== null && rowsStruct !== null && rows !== null) {
-              parts.push(structureCss(browserStruct, rowsStruct, rows, {
-                group: browserDrop === null
-                  ? ''
-                  : ':not(.' + browserDrop.workspaceDropBefore + '):not(.' + browserDrop.workspaceDropAfter + ')',
-                rowBefore: rowsDrop === null ? '' : ':not(.' + rowsDrop.dropBefore + ')',
-                rowAfter: rowsDrop === null ? '' : ':not(.' + rowsDrop.dropAfter + ')',
-              }))
+              parts.push(structureCss(rowsStruct))
             }
             if (sidebar !== null) {
               parts.push(railCss(
@@ -1262,64 +1256,10 @@ ${row}.${r.selected} .${r.title} {
             disposed = true
             if (timer !== 0) window.clearTimeout(timer)
             if (observer !== null) observer.disconnect()
+            publishDegraded('')
             tag.remove()
           }
         }, 'dsh-rail: styles')
-
-        /**
-         * 实测一次竖线起点：组的上内边距 + 工作区那一行的实际高度。
-         *
-         * 为什么不留常量：行高和内边距都由宿主样式决定，宿主换字号、换内边距、
-         * 甚至改行高，写死的数字就会偏几像素——而这类问题不会报错，只会一直难看。
-         * 这里把两个值都量出来、合并成一个 --dsh-rail-guide-top 交给 CSS，
-         * CSS 里不再做任何算术。量到之前每 800ms 试一次，量到就停；
-         * 窗口尺寸变化时重量一次。
-         */
-        ctx.effect(() => {
-          let timer = 0
-          const measure = () => {
-            if (resolved.root === null || resolved.projectRow === null || resolved.groupSection === null) return false
-            const root = document.querySelector('.' + resolved.root)
-            if (root === null) return false
-            const group = root.querySelector('.' + resolved.groupSection)
-            const row = root.querySelector('.' + resolved.projectRow)
-            if (group === null || row === null) return false
-            const rowHeight = row.getBoundingClientRect().height
-            if (!(rowHeight > 0)) return false
-            let padTop = 0
-            try {
-              padTop = Number.parseFloat(window.getComputedStyle(group).paddingTop) || 0
-            } catch {
-              padTop = 0
-            }
-            const guideTop = Math.round(padTop + rowHeight) + 'px'
-            root.style.setProperty('--dsh-rail-guide-top', guideTop)
-            // 同一份值也写到 :root：侧栏根节点若被重建，行内的自定义属性会丢，:root 不会。
-            try {
-              const html = document.documentElement
-              if (html !== null && html !== undefined && html.style !== undefined && typeof html.style.setProperty === 'function') {
-                html.style.setProperty('--dsh-rail-guide-top', guideTop)
-              }
-            } catch {
-              // 写不了就只靠行内那份
-            }
-            return true
-          }
-          if (!measure()) {
-            timer = window.setInterval(() => {
-              if (measure() && timer !== 0) {
-                window.clearInterval(timer)
-                timer = 0
-              }
-            }, 800)
-          }
-          const onResize = () => { measure() }
-          window.addEventListener('resize', onResize)
-          return () => {
-            if (timer !== 0) window.clearInterval(timer)
-            window.removeEventListener('resize', onResize)
-          }
-        }, 'dsh-rail: head measurement')
 
         /**
          * 给每个工作区行标上"它下面有几个会话"。
@@ -1334,12 +1274,22 @@ ${row}.${r.selected} .${r.title} {
           let frameIsTimeout = false
           let observer = null
           let disposed = false
+          const clearCountAttributes = () => {
+            if (resolved.root === null || resolved.projectRow === null) return
+            const root = document.querySelector('.' + resolved.root)
+            if (root === null) return
+            for (const row of root.querySelectorAll('.' + resolved.projectRow)) row.removeAttribute('data-dsh-rail-count')
+          }
           const paintCounts = () => {
             frame = 0
             if (disposed) return false
             if (resolved.root === null || resolved.groupSection === null || resolved.projectRow === null || resolved.sessionRow === null) return false
             const root = document.querySelector('.' + resolved.root)
             if (root === null) return false
+            if (!getClientSettings().showCounts) {
+              clearCountAttributes()
+              return true
+            }
             if (root.isConnected === false) {
               // 侧栏根节点被换掉了：旧 observer 还盯着已经卸载的节点，重挂一次。
               if (observer !== null) {
@@ -1392,7 +1342,7 @@ ${row}.${r.selected} .${r.title} {
             return true
           }
           const schedule = () => {
-            if (frame !== 0 || disposed) return
+            if (frame !== 0 || disposed || !getClientSettings().showCounts) return
             if (window.requestAnimationFrame !== undefined) {
               frame = window.requestAnimationFrame(paintCounts)
               frameIsTimeout = false
@@ -1409,6 +1359,11 @@ ${row}.${r.selected} .${r.title} {
             observer.observe(root, { childList: true, subtree: true })
             return true
           }
+          const stopSettings = subscribeSettings(() => {
+            if (disposed) return
+            if (getClientSettings().showCounts) schedule()
+            else clearCountAttributes()
+          })
           if (!attach()) {
             timer = window.setInterval(() => {
               if (attach() && timer !== 0) {
@@ -1419,6 +1374,7 @@ ${row}.${r.selected} .${r.title} {
           }
           return () => {
             disposed = true
+            stopSettings()
             if (timer !== 0) window.clearInterval(timer)
             if (frame !== 0) {
               if (frameIsTimeout) window.clearTimeout(frame)
@@ -1426,14 +1382,7 @@ ${row}.${r.selected} .${r.title} {
             }
             if (observer !== null) observer.disconnect()
             // 还原：把自己写的属性删干净
-            const rootName = resolved.root
-            const rowName = resolved.projectRow
-            if (rootName !== null && rowName !== null) {
-              const root = document.querySelector('.' + rootName)
-              if (root !== null) {
-                for (const row of root.querySelectorAll('.' + rowName)) row.removeAttribute('data-dsh-rail-count')
-              }
-            }
+            clearCountAttributes()
           }
         }, 'dsh-rail: session counts')
 

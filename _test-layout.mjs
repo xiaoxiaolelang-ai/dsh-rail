@@ -142,14 +142,20 @@ buttonFull.props.onClick({ stopPropagation: () => {}, preventDefault: () => {} }
 assert.ok(styleTag.textContent.includes('grid-template-columns: 40px'), '切回 rail 后必须重新注入窄轨网格')
 console.log('OK   切回图标栏：网格重新注入')
 
-/* 4) 键盘也能切换（role=button + Enter/Space） */
+/* 4) 切换按钮是原生 <button>：键盘 Enter/Space 由浏览器转成 click，不再手写 onKeyDown */
 {
   const toggle = renderToggle()
+  assert.equal(toggle.type, 'button', '切换控件必须是原生 button')
+  assert.equal(toggle.props.type, 'button')
+  assert.equal(toggle.props.role, undefined, '原生 button 不应再叠 role=button')
+  assert.equal(toggle.props.tabIndex, undefined, '原生 button 自带 tabindex，不应再写 tabIndex')
+  assert.equal(toggle.props.onKeyDown, undefined, '不要手写键盘处理，避免与原生 click 重复触发')
   let prevented = 0
-  toggle.props.onKeyDown({ key: 'Enter', preventDefault: () => { prevented += 1 }, stopPropagation: () => {} })
-  assert.ok(prevented >= 1, 'Enter 必须被拦住（不然会触发外层按钮）')
+  let stopped = 0
+  toggle.props.onClick({ stopPropagation: () => { stopped += 1 }, preventDefault: () => { prevented += 1 } })
+  assert.ok(prevented >= 1 && stopped >= 1, 'click 必须拦住默认行为和冒泡')
   assert.ok(styleTag.textContent !== '' , '切换后样式应重新生成')
-  console.log('OK   键盘：Enter 可切换且不冒泡')
+  console.log('OK   切换按钮：原生 button 可点击且不冒泡')
 }
 
 /* 5) 逃生口：Alt+Shift+L（按钮被布局藏起来时也能切回去） */

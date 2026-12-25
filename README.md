@@ -5,7 +5,7 @@
 ## 功能
 
 - **图标窄栏。** 侧栏改成「40px 图标列 + 内容列」两列栅格：所有面板图标进左边竖栏，品牌、新建会话、工作区与会话列表占右边整列。工作区不再被挤在下半栏，会话标题能拿到完整宽度。图标悬停有原生 title 提示，当前面板左侧有一条 2px 强调条。
-- **侧栏层次。** 工作区之间是一条 1px、强调色淡染的圆头分隔线；组内会话之间是一条 1px 中性发丝线；每个工作区下面拉一条淡竖线，把它自己的会话括起来；选中会话左侧 2px 强调条，键盘聚焦时未选中的行也露出同一条。工作区标题字重 500、文件夹图标提到二级色。细、淡、圆头——层次出来了，但不抢内容。
+- **侧栏层次。** 不再绘制额外的工作区竖线、工作区间分隔线、会话发丝线或选中/焦点强调条；组间距与行底色使用官方默认样式。保留会话计数、工作区标题字重 500、文件夹图标对比度和会话标题明暗层次。
 - **会话数。** 工作区行末尾显示它下面有几个会话（11px、三级色、等宽数字），悬停时让位给行操作按钮。
 - **会话标题层次。** 普通会话次级色，选中 / 悬停 / 键盘聚焦升到主色，选中再加一档字重。相对时间保持三级色。
 - **滚动条边距。** 会话列表右缘按原生滚动条宽度 + 偏移内缩，行 hover 底色和滚动条对齐。
@@ -30,7 +30,7 @@
   - 充值钱包上升 → 记进**今日充值**；
   - 赠金钱包上升 → 记进**今日赠金**；
   - 因此充值之后今日消费既不会变负、也不会被冲掉。
-  - **累计消费** = 已完成日期的合计 + 今天；换日时把当日消费并入累计并持久化（状态文件 `v: 3`，从 v2 迁移时把已有当日值当作起点，不凭空造历史）。
+  - **累计消费** = 已完成日期的合计 + 今天；换日时把当日消费并入累计并持久化（状态文件当前为 `v: 5`，按币种分桶；旧状态会自动迁移，不凭空造历史）。
   - 余额掉了 → 把降幅加进今日消费，基准移到新余额；
   - 余额涨了（充值 / 赠金）→ **不动已经累计的消费**，只把基准抬高，涨幅另外记进 `toppedUpToday`；
   - 因此**充值之后今日消费不会变负数、也不会被冲掉**。
@@ -43,7 +43,7 @@
 - 这个数字**不是**账号的历史总消费：官方余额接口只给三个余额（总额 / 充值 / 赠金），反推不出历史。
 - 它只覆盖**插件持续运行期间**观察到的余额下降；DSH 关闭或插件被禁用期间的消耗会漏记。
 - 就算你在平台网页直接调 API，只要插件在跑，余额下降仍会被记到。
-- 累计**始终显示**：第一天它与“今日”同值（观测起点就是今天），第二天起才会与今日不同；老状态文件（v2，没有累计字段）迁移时不把当日值重复计入。
+- 累计**始终显示**：第一天它与“今日”同值（观测起点就是今天），第二天起才会与今日不同；旧状态文件迁移时会归整历史值，不重复计入当日消费。
 
 ### 和"计价方式"无关（这决定它不会算错）
 
@@ -99,6 +99,20 @@ dsh plugin install dsh-rail
 
 安装后刷新页面（首次安装或升级客户端代码时，正常退出 Desktop 再启动最稳妥）。
 
+## 配置
+
+可在 profile 的 `cordis.patch.yml` 的 `dsh-rail` 行写 `config`（全部可选）：
+
+```yaml
+- id: dsh-rail
+  config:
+    pollSeconds: 60    # 15–3600，余额自动刷新间隔（秒）
+    layout: rail       # rail | full；浏览器里没有已保存布局时使用
+    showCounts: true   # 是否在工作区行末尾显示会话数
+```
+
+这些值在 Host 启动时校验，并随 `/api/dsh-rail/balance` 的 `ui` 字段下发给客户端。点过布局切换按钮后，本地 `dsh-rail:layout` 选择优先于 `layout` 配置。
+
 ## 余额从哪来
 
 - 优先用宿主内置的 DeepSeek 账号（`deepseekAccount` 服务）。已登录就能显示，**不需要 API Key**。
@@ -112,13 +126,13 @@ dsh plugin install dsh-rail
 不替换任何 slot、不重排 React 树、也不追加结构性 DOM 节点：
 
 - 原生类名运行时从注入的 CSS Module（`style[data-plugin-css="…"]`）里解析，宿主升级换哈希也不影响。
-- 结构样式用到的类名单独解析：解析不到只跳过那几条规则，窄栏与余额照常工作。
+- 结构样式用到的类名单独解析：解析不到只跳过那几条规则，窄栏与余额照常工作；缺失项会写到 `<html data-dsh-rail-degraded="…">`，方便升级后排查。
 - 会话数只写在行自己的 `data` 属性上，由 CSS `content: attr()` 渲染，不插节点；卸载时逐个删掉。
 - 卸载时移除自己注入的样式表、监听器、`title` 属性与计数属性，全部还原。
 
 ## 兼容与边界
 
-- 声明范围 `engines.dsh >= 0.2.2-rc.1`（在 `0.2.2-rc.1` 与 `0.2.2-rc.2` 上验证）。
+- 声明范围 `engines.dsh >= 0.2.2-rc.1`；当前 0.7.x 在 `0.3.0-rc.5` 上验证。
 - **0.2.2-rc.2 起宿主换了侧栏结构**：两列网格从侧栏根节点挪进内层 `scrollArea`，面板行外面多包了一层 `panelEntry`，选中类由 `panelActive` 改名为 `panelEntryActive`。插件在运行时探测这些类名，新宿主按新结构挂网格，旧宿主仍走原路径——两边都不用改配置。
 - 侧栏折叠成 56px 时，宿主自己会隐藏整个底部区，余额条跟着隐藏——这是原生行为，本插件不去覆盖。
 - 线条用「主文字色 + alpha」叠色，深色主题下取值更高，因为同样的 alpha 在深底上更难认。
@@ -128,6 +142,7 @@ dsh plugin install dsh-rail
 
 ## 更新记录
 
+- **0.7.1** —— 工作区竖横线、会话发丝线和选中/焦点强调条均交回官方默认样式；余额条拆成同级原生按钮修复嵌套交互；`_smoke.mjs` 出现 FAIL 时非零退出；类名解析缺失写入 `data-dsh-rail-degraded`；新增 `pollSeconds` / `layout` / `showCounts` 配置。
 - **0.3.6** —— 金额改为「分」位取整，消掉浮点尾巴；币种切换（CNY↔USD）时重开记账窗口；今日消费标注「其中赠金」；新增漂移检测：平台总额与两项之和差 ≥0.02 会在悬浮里标出。
 - **0.3.5** —— 适配 DSH 0.2.2-rc.2：网格改挂到内层 `scrollArea`，图标列与工作区重新并排；压掉宿主为滚动条留的两行占位与 4px 槽。
 - **0.3.4** —— 适配 rc.2 新增的 `panelEntry` 包裹层与「宽行」38px 内边距；选中强调条跟随改名后的 `panelEntryActive`。
@@ -141,14 +156,14 @@ dsh plugin install dsh-rail
 
 ```
 node --check client.js        # 客户端语法
-node _smoke.mjs               # 假 ctx 跑一遍 apply，打印最终注入的 CSS（29 项）
-node _test-degrade.mjs        # 拖拽类名缺失时结构层仍在（2 项）
-node _test-counts.mjs         # 四种 DOM 形状下的会话计数（4 项）
-node _smoke-host.mjs          # Host 半边取数与今日花费（6 项）
+node _smoke.mjs               # 假 ctx 跑一遍 apply，检查最终注入的 CSS；有 FAIL 时非零退出
+node _test-degrade.mjs        # 退化路径 / 装饰线已移除
+node _test-counts.mjs         # 四种 DOM 形状下的会话计数
+node _smoke-host.mjs          # Host 半边取数、配置与今日花费
 npm pack                      # 生成可分发的 tarball
 ```
 
-阈值在 `client.js` 顶部：`WARN_AT = 50`、`LOW_AT = 10`；窄栏宽度在 `railCss()` 里。
+币种阈值在 `client.js` 的 `THRESHOLDS` 里（CNY 50/10，USD 7/1.5）；窄栏宽度在 `railCss()` 里。
 
 ## License
 
@@ -161,7 +176,7 @@ MIT
 A small sidebar plugin for DeepSeek Harness: panel icons move into a narrow 40px rail so the session list gets the whole width, workspaces and sessions gain a quiet visual hierarchy, and a DeepSeek balance line sits just above the sidebar footer.
 
 - **Icon rail.** Two-column grid (40px icon column + content column). Panel icons stack vertically; brand, new session, workspaces and the session list keep the full right column. Icons get a native `title` tooltip, and the active panel gets a 2px accent bar. No structural DOM is added, moved or replaced.
-- **Sidebar hierarchy.** A 1px rounded divider tinted with the accent colour between workspaces; a 1px neutral hairline between sessions inside a workspace; a faint vertical guide under each workspace header; a 2px accent bar on the selected session, reused for keyboard focus on any other row. Workspace titles get a 500 weight and their folder icon one step more contrast.
+- **Sidebar hierarchy.** No extra workspace vertical guide, workspace divider, session hairline, or selected/focus accent bar is drawn; group spacing and row backgrounds use the host defaults. Session counts, 500-weight workspace titles, folder-icon contrast, and title contrast levels are kept.
 - **Session count.** Each workspace row ends with how many sessions sit under it — hidden while hovering so the row actions have room.
 - **Title hierarchy.** Idle sessions use the secondary label token; selected, hovered and keyboard-focused rows use the primary token; the selected row gains one weight step.
 - **Balance line.** Above the footer: a status dot, `¥ 23.41`, and today's net change. The dot is neutral when healthy, amber below 50, red below 10, grey when signed out. Click to refresh now; polls every 60 seconds and on window focus.
@@ -169,10 +184,26 @@ A small sidebar plugin for DeepSeek Harness: panel icons move into a narrow 40px
 
 Where the session count comes from: expanded workspaces are counted from the rows actually on screen; collapsed ones reuse the last value seen while expanded (`localStorage`, key `dsh-rail:session-counts:v2`). Nothing is shown for a workspace that has never been expanded in this profile — the plugin does not guess and does not read host internals.
 
-Today's spend prefers the usage ledger at `DSH_HOME/dsh-usage/usage-ledger.json`; when that has no entry for today it falls back to the balance delta, with the day's baseline persisted at `DSH_HOME/dsh-rail/day-spend.json` so a restart does not reset it. Positive means spent today, negative means topped up or granted.
+Today's spend is computed only from per-wallet balance snapshots (top-up and grant wallets separately); the old `DSH_HOME/dsh-usage/usage-ledger.json` path has been removed. Baselines and running totals persist at `DSH_HOME/dsh-rail/day-spend.json`, so a restart on the same day keeps counting. A decrease counts as spending today; an increase is top-up/grant credited and never offsets spending.
 
 The balance comes from the host's `deepseekAccount` service (no API key needed when signed in), falling back to `DEEPSEEK_API_KEY` with a 10 second timeout. Credentials never reach the browser; the client reads a pre-computed JSON document over an exact `connection` fetch route.
 
-Requires DSH `>= 0.2.2-rc.1` (verified on `0.2.2-rc.1` and `0.2.2-rc.2`). DSH `0.2.2-rc.2` moved the sidebar two-column grid onto a nested `scrollArea`, wrapped every panel row in a new `panelEntry`, and renamed `panelActive` to `panelEntryActive`; the plugin detects those class names at runtime, so both structures render correctly. When the sidebar collapses to its 56px rail the host hides the footer, so the balance line hides with it. Sticky workspace headers are deliberately not implemented: `position: sticky` needs no `overflow` clipping between the row and the scroll container, and the host's row container is outside this plugin's control.
+### Configuration
+
+Optional fields on the `dsh-rail` row in `cordis.patch.yml`:
+
+```yaml
+- id: dsh-rail
+  config:
+    pollSeconds: 60    # 15-3600; auto-refresh interval in seconds
+    layout: rail       # rail | full; used when no layout choice is stored in this browser
+    showCounts: true   # show the session count at the end of each workspace row
+```
+
+The host validates these values and sends them to the client as the `ui` field of `/api/dsh-rail/balance`. A layout chosen with the toggle button (stored at `dsh-rail:layout`) takes precedence over `layout`.
+
+Requires DSH `>= 0.2.2-rc.1`; version 0.7.x is verified on `0.3.0-rc.5`. DSH `0.2.2-rc.2` moved the sidebar two-column grid onto a nested `scrollArea`, wrapped every panel row in a new `panelEntry`, and renamed `panelActive` to `panelEntryActive`; the plugin detects those class names at runtime, so both structures render correctly. When the sidebar collapses to its 56px rail the host hides the footer, so the balance line hides with it. Sticky workspace headers are deliberately not implemented: `position: sticky` needs no `overflow` clipping between the row and the scroll container, and the host's row container is outside this plugin's control.
+
+If the rail styles stop resolving after a DSH upgrade, inspect `<html data-dsh-rail-degraded>`: it lists the CSS-module keys that were not found.
 
 MIT.
