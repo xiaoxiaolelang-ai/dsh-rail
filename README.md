@@ -89,6 +89,8 @@ DSH 0.3.0 起宿主不再往页面注入 `style[data-plugin-css]`，客户端沙
 - 宿主类名**从真实 DOM 的 class 反推**（0.2.x 的样式表路径仍保留）；
 - 网络请求走 `window.fetch`，定时器走 `window.setTimeout`。
 
+DSH 0.4.0-rc.1 保留了这里使用的侧栏 / 工作区插槽、`sidebar.footer.action` 和所需 CSS Module 类名；0.7.2 已在 0.4.0-rc.1 上验证。
+
 ## 安装
 
 插件管理器里添加 `dsh-rail`，或者：
@@ -132,7 +134,7 @@ dsh plugin install dsh-rail
 
 ## 兼容与边界
 
-- 声明范围 `engines.dsh >= 0.2.2-rc.1`；当前 0.7.x 在 `0.3.0-rc.5` 上验证。
+- 声明范围 `engines.dsh >= 0.2.2-rc.1 <0.5.0-0`；当前 0.7.x 在 `0.4.0-rc.1` 上验证。
 - **0.2.2-rc.2 起宿主换了侧栏结构**：两列网格从侧栏根节点挪进内层 `scrollArea`，面板行外面多包了一层 `panelEntry`，选中类由 `panelActive` 改名为 `panelEntryActive`。插件在运行时探测这些类名，新宿主按新结构挂网格，旧宿主仍走原路径——两边都不用改配置。
 - 侧栏折叠成 56px 时，宿主自己会隐藏整个底部区，余额条跟着隐藏——这是原生行为，本插件不去覆盖。
 - 线条用「主文字色 + alpha」叠色，深色主题下取值更高，因为同样的 alpha 在深底上更难认。
@@ -142,6 +144,7 @@ dsh plugin install dsh-rail
 
 ## 更新记录
 
+- **0.7.2** —— 验证 DSH 0.4.0-rc.1 兼容；将 `engines.dsh` 上限限制到 0.4.x。
 - **0.7.1** —— 工作区竖横线、会话发丝线和选中/焦点强调条均交回官方默认样式；余额条拆成同级原生按钮修复嵌套交互；`_smoke.mjs` 出现 FAIL 时非零退出；类名解析缺失写入 `data-dsh-rail-degraded`；新增 `pollSeconds` / `layout` / `showCounts` 配置。
 - **0.3.6** —— 金额改为「分」位取整，消掉浮点尾巴；币种切换（CNY↔USD）时重开记账窗口；今日消费标注「其中赠金」；新增漂移检测：平台总额与两项之和差 ≥0.02 会在悬浮里标出。
 - **0.3.5** —— 适配 DSH 0.2.2-rc.2：网格改挂到内层 `scrollArea`，图标列与工作区重新并排；压掉宿主为滚动条留的两行占位与 4px 槽。
@@ -202,7 +205,7 @@ Optional fields on the `dsh-rail` row in `cordis.patch.yml`:
 
 The host validates these values and sends them to the client as the `ui` field of `/api/dsh-rail/balance`. A layout chosen with the toggle button (stored at `dsh-rail:layout`) takes precedence over `layout`.
 
-Requires DSH `>= 0.2.2-rc.1`; version 0.7.x is verified on `0.3.0-rc.5`. DSH `0.2.2-rc.2` moved the sidebar two-column grid onto a nested `scrollArea`, wrapped every panel row in a new `panelEntry`, and renamed `panelActive` to `panelEntryActive`; the plugin detects those class names at runtime, so both structures render correctly. When the sidebar collapses to its 56px rail the host hides the footer, so the balance line hides with it. Sticky workspace headers are deliberately not implemented: `position: sticky` needs no `overflow` clipping between the row and the scroll container, and the host's row container is outside this plugin's control.
+Requires DSH `>= 0.2.2-rc.1 <0.5.0-0`; version 0.7.2 is verified on `0.4.0-rc.1`. DSH `0.2.2-rc.2` moved the sidebar two-column grid onto a nested `scrollArea`, wrapped every panel row in a new `panelEntry`, and renamed `panelActive` to `panelEntryActive`; the plugin detects those class names at runtime, so both structures render correctly. When the sidebar collapses to its 56px rail the host hides the footer, so the balance line hides with it. Sticky workspace headers are deliberately not implemented: `position: sticky` needs no `overflow` clipping between the row and the scroll container, and the host's row container is outside this plugin's control.
 
 If the rail styles stop resolving after a DSH upgrade, inspect `<html data-dsh-rail-degraded>`: it lists the CSS-module keys that were not found.
 

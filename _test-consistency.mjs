@@ -16,6 +16,9 @@ const host = readFileSync('index.js', 'utf8')
 const client = readFileSync('client.js', 'utf8')
 const patch = readFileSync('cordis.patch.yml', 'utf8')
 
+/* 0. DSH 兼容范围：已验证到 0.4.x，不能自动声称兼容未来破坏性版本 */
+assert.strictEqual(pkg.engines?.dsh, '>=0.2.2-rc.1 <0.5.0-0', 'engines.dsh 应在验证 0.4.0-rc.1 后限定上限')
+
 /* 1. version ↔ VERSION 常量 */
 const versionConst = /const VERSION = '([^']+)'/.exec(host)
 assert.ok(versionConst, 'index.js 里应声明 VERSION 常量')
