@@ -1232,30 +1232,87 @@ ${row}.${r.selected} .${r.title} {
             }
           }
 
-          /* 先画一次（这是主路径）。 */
-          paint()
+          /**
+           * 样式是否已经真正落到宿主上：
+           * full 模式不需要任何宿主类名；rail 模式必须同时解析到侧栏根节点和会话行。
+           * 只看 rowsResolved 不够——启动早期可能先出现行、侧栏还没挂载。
+           */
+          const layoutReady = () => layoutMode === 'full'
+            || (rowsResolved && resolved.root !== null && resolved.sessionRow !== null)
 
-          /* 首屏可能还没挂载列表（新窗口、插件在 <head> 阶段求值）。
-             不用 MutationObserver 去盯宿主 DOM：它在启动阶段会和自己写入样式
-             的时机纠缠，我们宁可换成最多三次的定时补画，行为完全可预测。 */
-          if (!rowsResolved) {
-            const retryAt = [800, 2500, 6000]
-            for (const delay of retryAt) {
-              window.setTimeout(() => {
-                if (disposed) return
-                if (rowsResolved) return
-                paint()
-              }, delay)
+          let watching = false
+          let watchStartedAt = 0
+          let lastAttemptAt = 0
+
+          const stopWatching = () => {
+            watching = false
+            if (observer !== null) {
+              try { observer.disconnect() } catch {}
+              observer = null
+            }
+            if (timer !== 0) {
+              window.clearInterval(timer)
+              timer = 0
             }
           }
 
-          const stopLayout = subscribeLayout(() => { paint() })
+          const tryPaint = () => {
+            if (disposed) return true
+            if (layoutReady()) { stopWatching(); return true }
+            const now = Date.now()
+            /* 启动阶段 DOM 变动密集：全量扫 [class] 串行化到最多 4 次/秒，
+               2000ms 的兜底轮询保证宿主 DOM 已经静止时也能补上。 */
+            if (now - lastAttemptAt < 250) return false
+            lastAttemptAt = now
+            paint()
+            if (layoutReady()) { stopWatching(); return true }
+            return false
+          }
+
+          const startWatching = () => {
+            if (disposed || watching || layoutReady()) return
+            watching = true
+            watchStartedAt = Date.now()
+            const check = () => {
+              if (disposed || Date.now() - watchStartedAt > 120_000) {
+                stopWatching()
+                return true
+              }
+              return tryPaint()
+            }
+            try {
+              observer = new MutationObserver(() => {
+                if (painting) return
+                check()
+              })
+              const target = document.body ?? document.documentElement ?? null
+              if (target !== null && target !== undefined) {
+                observer.observe(target, { childList: true, subtree: true })
+              } else {
+                observer = null
+              }
+            } catch {
+              observer = null
+            }
+            timer = window.setInterval(check, 2000)
+          }
+
+          /* 先画一次（这是主路径）。 */
+          paint()
+          lastAttemptAt = Date.now()
+          startWatching()
+
+          const stopLayout = subscribeLayout(() => {
+            paint()
+            lastAttemptAt = Date.now()
+            if (layoutReady()) stopWatching()
+            else startWatching()
+          })
 
           return () => {
             stopLayout()
             disposed = true
-            if (timer !== 0) window.clearTimeout(timer)
-            if (observer !== null) observer.disconnect()
+            stopWatching()
             publishDegraded('')
             tag.remove()
           }

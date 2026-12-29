@@ -89,7 +89,7 @@ DSH 0.3.0 起宿主不再往页面注入 `style[data-plugin-css]`，客户端沙
 - 宿主类名**从真实 DOM 的 class 反推**（0.2.x 的样式表路径仍保留）；
 - 网络请求走 `window.fetch`，定时器走 `window.setTimeout`。
 
-DSH 0.4.0-rc.1 保留了这里使用的侧栏 / 工作区插槽、`sidebar.footer.action` 和所需 CSS Module 类名；0.7.2 已在 0.4.0-rc.1 上验证。
+DSH 0.4.0-rc.1 保留了这里使用的侧栏 / 工作区插槽、`sidebar.footer.action` 和所需 CSS Module 类名；0.7.3 已在 0.4.0-rc.1 上验证。
 
 ## 安装
 
@@ -144,6 +144,7 @@ dsh plugin install dsh-rail
 
 ## 更新记录
 
+- **0.7.3** —— 修复启动时侧栏/会话列表晚于首屏挂载导致已保存的图标栏偏好没有生效的问题；启动就绪探测改为持续监听 body DOM 变化并附带 2 秒兜底轮询，布局就绪后停止，不再受 6 秒重画窗口限制；补充延迟挂载回归测试。
 - **0.7.2** —— 验证 DSH 0.4.0-rc.1 兼容；将 `engines.dsh` 上限限制到 0.4.x。
 - **0.7.1** —— 工作区竖横线、会话发丝线和选中/焦点强调条均交回官方默认样式；余额条拆成同级原生按钮修复嵌套交互；`_smoke.mjs` 出现 FAIL 时非零退出；类名解析缺失写入 `data-dsh-rail-degraded`；新增 `pollSeconds` / `layout` / `showCounts` 配置。
 - **0.3.6** —— 金额改为「分」位取整，消掉浮点尾巴；币种切换（CNY↔USD）时重开记账窗口；今日消费标注「其中赠金」；新增漂移检测：平台总额与两项之和差 ≥0.02 会在悬浮里标出。
@@ -205,7 +206,7 @@ Optional fields on the `dsh-rail` row in `cordis.patch.yml`:
 
 The host validates these values and sends them to the client as the `ui` field of `/api/dsh-rail/balance`. A layout chosen with the toggle button (stored at `dsh-rail:layout`) takes precedence over `layout`.
 
-Requires DSH `>= 0.2.2-rc.1 <0.5.0-0`; version 0.7.2 is verified on `0.4.0-rc.1`. DSH `0.2.2-rc.2` moved the sidebar two-column grid onto a nested `scrollArea`, wrapped every panel row in a new `panelEntry`, and renamed `panelActive` to `panelEntryActive`; the plugin detects those class names at runtime, so both structures render correctly. When the sidebar collapses to its 56px rail the host hides the footer, so the balance line hides with it. Sticky workspace headers are deliberately not implemented: `position: sticky` needs no `overflow` clipping between the row and the scroll container, and the host's row container is outside this plugin's control.
+Requires DSH `>= 0.2.2-rc.1 <0.5.0-0`; version 0.7.3 is verified on `0.4.0-rc.1`. DSH `0.2.2-rc.2` moved the sidebar two-column grid onto a nested `scrollArea`, wrapped every panel row in a new `panelEntry`, and renamed `panelActive` to `panelEntryActive`; the plugin detects those class names at runtime, so both structures render correctly. When the sidebar collapses to its 56px rail the host hides the footer, so the balance line hides with it. Sticky workspace headers are deliberately not implemented: `position: sticky` needs no `overflow` clipping between the row and the scroll container, and the host's row container is outside this plugin's control.
 
 If the rail styles stop resolving after a DSH upgrade, inspect `<html data-dsh-rail-degraded>`: it lists the CSS-module keys that were not found.
 
